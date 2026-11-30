@@ -62,3 +62,54 @@ enum FinalJeffpardyPhase: Equatable {
     case response
     case ended
 }
+
+struct CategoryPollState: Decodable {
+    static let version = 1
+
+    let version: Int
+    let poll: CategoryPoll?
+
+    private enum CodingKeys: String, CodingKey {
+        case version, poll
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        version = try container.decode(Int.self, forKey: .version)
+        poll = version == Self.version
+            ? try container.decodeIfPresent(CategoryPoll.self, forKey: .poll)
+            : nil
+    }
+}
+
+struct CategoryPoll: Decodable, Identifiable {
+    enum Status: String, Decodable {
+        case open, closed, confirmed
+    }
+
+    struct Option: Decodable, Identifiable {
+        let id: String
+        let title: String
+    }
+
+    let id: UUID
+    let status: Status
+    let remainingMilliseconds: Int
+    let options: [Option]
+    let canVote: Bool
+    let acceptedOptionId: String?
+    let winnerIds: [String]?
+
+    func title(for optionID: String) -> String? {
+        options.first { $0.id == optionID }?.title
+    }
+
+    func canSubmit(at instant: ContinuousClock.Instant, deadline: ContinuousClock.Instant) -> Bool {
+        status == .open && instant < deadline && canVote && acceptedOptionId == nil
+    }
+}
+
+struct CategoryBallotResult: Decodable {
+    let status: String
+    let state: CategoryPollState
+}
