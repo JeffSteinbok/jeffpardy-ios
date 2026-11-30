@@ -17,10 +17,12 @@ struct PlayerView: View {
                 if viewModel.isJoined {
                     if viewModel.isGameOver {
                         gameOverView
-                    } else if viewModel.finalPhase == .inactive {
-                        buzzerView
-                    } else {
+                    } else if viewModel.finalPhase != .inactive {
                         finalJeffpardyView
+                    } else if let poll = viewModel.categoryPoll {
+                        categoryVotingView(poll)
+                    } else {
+                        buzzerView
                     }
                 } else {
                     joinView
@@ -634,6 +636,32 @@ struct PlayerView: View {
         .frame(maxWidth: 520)
     }
 
+    private func categoryVotingView(_ poll: CategoryPoll) -> some View {
+        ScrollView {
+            VStack(spacing: 14) {
+                buzzerHeader
+                CategoryBallotView(
+                    poll: poll,
+                    deadline: viewModel.categoryPollDeadline,
+                    isConnected: viewModel.connectionState == .connected,
+                    isSubmitting: viewModel.isSubmittingCategoryBallot,
+                    isRecovering: viewModel.isRecoveringCategoryBallot,
+                    message: viewModel.categoryBallotMessage
+                ) { optionID in
+                    Task {
+                        await viewModel.submitCategoryBallot(pollID: poll.id, optionID: optionID)
+                    }
+                }
+                .id(poll.id)
+                .frame(maxWidth: 520)
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .jeffpardyBackground()
+    }
+
     private var finalJeffpardyView: some View {
         ScrollView {
             VStack(spacing: 14) {
@@ -789,6 +817,101 @@ struct PlayerView: View {
         Task {
             await viewModel.buzz()
         }
+    }
+}
+
+private struct CategoryBallotView: View {
+    let poll: CategoryPoll
+    let deadline: ContinuousClock.Instant
+    let isConnected: Bool
+    let isSubmitting: Bool
+    let isRecovering: Bool
+    let message: String?
+    let submit: (String) -> Void
+
+    @State private var selection: String?
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+            let now = ContinuousClock.now
+            let isOpen = poll.status == .open && now < deadline
+            let remaining = now.duration(to: deadline).components
+            let seconds = remaining.seconds + (remaining.attoseconds > 0 ? 1 : 0)
+
+            JeffpardyCard {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("Category vote")
+                        .font(.title2.weight(.black))
+                        .accessibilityAddTraits(.isHeader)
+
+                    if let winners = poll.winnerIds, poll.status == .confirmed {
+                        Text("Winning categories")
+                            .font(.headline)
+                        ForEach(winners, id: \.self) { winner in
+                            Text(poll.title(for: winner) ?? winner)
+                                .font(.headline)
+                                .foregroundStyle(JeffpardyTheme.gold)
+                        }
+                    } else if isOpen {
+                        Label("Voting closes in \(seconds)s", systemImage: "timer")
+                            .monospacedDigit()
+                    } else {
+                        Text("Voting closed. Waiting for the host to confirm the winners.")
+                    }
+
+                    if let receipt = poll.acceptedOptionId {
+                        Label("Vote accepted for \(poll.title(for: receipt) ?? receipt).",
+                              systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(.green)
+                    } else if poll.canSubmit(at: now, deadline: deadline) {
+                        ballot
+                    } else if isOpen {
+                        Text("Rejoin the game to vote.")
+                    }
+
+                    if isSubmitting {
+                        ProgressView("Submitting vote…")
+                            .tint(.white)
+                    }
+
+                    if let message {
+                        Text(message)
+                            .font(.subheadline)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    private var ballot: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Choose one category")
+                .font(.headline)
+
+            ForEach(poll.options) { option in
+                Button {
+                    selection = option.id
+                } label: {
+                    Label(option.title, systemImage: selection == option.id ? "largecircle.fill.circle" : "circle")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(12)
+                        .background(.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 10))
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selection == option.id ? .isSelected : [])
+            }
+
+            Button("Submit Vote") {
+                if let selection {
+                    submit(selection)
+                }
+            }
+            .buttonStyle(JeffpardyPrimaryButtonStyle())
+            .disabled(selection == nil)
+            .opacity(selection == nil ? 0.5 : 1)
+        }
+        .disabled(!isConnected || isSubmitting || isRecovering)
     }
 }
 

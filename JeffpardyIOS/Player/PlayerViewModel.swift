@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import SignalRClient
 
@@ -21,6 +22,12 @@ final class PlayerViewModel: ObservableObject {
     @Published private(set) var isFinalResponseSubmitted = false
     @Published private(set) var winnerFeedbackToken = 0
     @Published var errorMessage: String?
+    @Published private(set) var categoryPoll: CategoryPoll?
+    @Published private(set) var categoryPollDeadline = ContinuousClock.now
+    @Published private(set) var isSubmittingCategoryBallot = false
+    @Published private(set) var isRecoveringCategoryBallot = false
+    @Published private(set) var categoryBallotMessage: String?
+    @Published private var isJoining = false
 
     private let hubURL: URL
     private let identityStore: PlayerIdentityStore
@@ -28,6 +35,11 @@ final class PlayerViewModel: ObservableObject {
     private var buzzerActivatedAt: ContinuousClock.Instant?
     private var earlyBuzzUnlockTask: Task<Void, Never>?
     private var finalClueShownAt: ContinuousClock.Instant?
+    private var categoryPollUnavailable = false
+    private var categoryPollSession = UUID()
+    private var categoryRefreshTask: Task<Void, Never>?
+    private var categoryRefreshRequested = false
+    private var categoryDeadlineTask: Task<Void, Never>?
 
     init(
         hubURL: URL = AppConfiguration.hubURL,
@@ -44,6 +56,7 @@ final class PlayerViewModel: ObservableObject {
             && !team.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && connectionState == .connected
+            && !isJoining
     }
 
     var sortedTeams: [Team] {
@@ -85,32 +98,28 @@ final class PlayerViewModel: ObservableObject {
     }
 
     func join() async {
+        guard !isJoining else { return }
         guard canJoin else {
             errorMessage = "Enter a 6-character game code, team, and player name."
             return
         }
 
+        guard let connection else { return }
         errorMessage = nil
+        isJoining = true
+        defer { isJoining = false }
 
         do {
-            let activeConnection: HubConnection
-            if let connection, connectionState == .connected {
-                activeConnection = connection
-            } else {
-                await connectToLobby(gameCode: gameCode)
-                guard let connection, connectionState == .connected else {
-                    return
-                }
-                activeConnection = connection
-            }
-
-            try await registerPlayer(on: activeConnection)
+            try await registerPlayer(on: connection)
+            guard self.connection === connection else { return }
             identityStore.savePlayer(
                 name: name.trimmingCharacters(in: .whitespacesAndNewlines),
                 team: team.trimmingCharacters(in: .whitespacesAndNewlines)
             )
             isJoined = true
+            requestCategoryPoll()
         } catch {
+            guard self.connection === connection else { return }
             errorMessage = "Unable to join the game: \(error.localizedDescription)"
         }
     }
@@ -121,11 +130,13 @@ final class PlayerViewModel: ObservableObject {
         }
 
         let wasJoined = isJoined
-        if let connection {
-            await connection.stop()
-        }
-
+        let previousConnection = connection
+        connection = nil
         connectionState = .reconnecting
+        pauseCategoryPolling()
+        let session = categoryPollSession
+        await previousConnection?.stop()
+        guard categoryPollSession == session else { return }
         errorMessage = nil
         let newConnection = makeConnection()
         connection = newConnection
@@ -138,8 +149,11 @@ final class PlayerViewModel: ObservableObject {
             } else {
                 try await registerPlayerLobby(on: newConnection)
             }
+            guard connection === newConnection else { return }
             connectionState = .connected
+            requestCategoryPoll()
         } catch {
+            guard connection === newConnection else { return }
             connectionState = .disconnected
             errorMessage = wasJoined
                 ? "Unable to reconnect to the game: \(error.localizedDescription)"
@@ -179,10 +193,10 @@ final class PlayerViewModel: ObservableObject {
     func disconnect() async {
         earlyBuzzUnlockTask?.cancel()
         earlyBuzzUnlockTask = nil
-        if let connection {
-            await connection.stop()
-        }
+        let previousConnection = connection
         connection = nil
+        pauseCategoryPolling()
+        categoryPoll = nil
         isJoined = false
         connectionState = .disconnected
         buzzerState = .inactive
@@ -197,6 +211,7 @@ final class PlayerViewModel: ObservableObject {
         finalResponse = ""
         isFinalResponseSubmitted = false
         finalClueShownAt = nil
+        await previousConnection?.stop()
     }
 
     private func registerHandlers(on connection: HubConnection) async {
@@ -290,42 +305,219 @@ final class PlayerViewModel: ObservableObject {
             }
         }
 
-        await connection.onReconnecting { [weak self] _ in
+        await connection.on("categoryPollChanged") { [weak self, weak connection] in
             await MainActor.run {
-                self?.connectionState = .reconnecting
+                guard let connection, self?.connection === connection else { return }
+                self?.requestCategoryPoll()
             }
         }
 
-        await connection.onReconnected { [weak self] in
-            guard let self else {
-                return
+        await connection.onReconnecting { [weak self, weak connection] _ in
+            await MainActor.run {
+                guard let self, let connection, self.connection === connection else { return }
+                self.connectionState = .reconnecting
+                self.pauseCategoryPolling()
             }
+        }
 
-            do {
-                if self.isJoined {
-                    try await self.registerPlayer(on: connection)
-                } else {
-                    try await self.registerPlayerLobby(on: connection)
-                }
-                await MainActor.run {
+        await connection.onReconnected { [weak self, weak connection] in
+            Task { @MainActor in
+                guard let self, let connection, self.connection === connection else { return }
+                do {
+                    if self.isJoined {
+                        try await self.registerPlayer(on: connection)
+                    } else {
+                        try await self.registerPlayerLobby(on: connection)
+                    }
+                    guard self.connection === connection else { return }
                     self.connectionState = .connected
-                }
-            } catch {
-                await MainActor.run {
+                    self.requestCategoryPoll()
+                } catch {
+                    guard self.connection === connection else { return }
                     self.connectionState = .disconnected
                     self.errorMessage = "Reconnected, but could not rejoin the game."
                 }
             }
         }
 
-        await connection.onClosed { [weak self] error in
+        await connection.onClosed { [weak self, weak connection] error in
             await MainActor.run {
-                self?.connectionState = .disconnected
+                guard let self, let connection, self.connection === connection else { return }
+                self.connectionState = .disconnected
+                self.pauseCategoryPolling()
                 if let error {
-                    self?.errorMessage = "Connection closed: \(error.localizedDescription)"
+                    self.errorMessage = "Connection closed: \(error.localizedDescription)"
                 }
             }
         }
+    }
+
+    private func pauseCategoryPolling() {
+        categoryPollSession = UUID()
+        categoryRefreshTask?.cancel()
+        categoryRefreshTask = nil
+        categoryDeadlineTask?.cancel()
+        categoryDeadlineTask = nil
+        categoryRefreshRequested = false
+        categoryPollUnavailable = false
+        isSubmittingCategoryBallot = false
+        isRecoveringCategoryBallot = false
+        categoryBallotMessage = nil
+    }
+
+    private func requestCategoryPoll() {
+        guard isJoined, connectionState == .connected, !categoryPollUnavailable,
+              let connection else { return }
+
+        categoryRefreshRequested = true
+        guard categoryRefreshTask == nil, !isSubmittingCategoryBallot else { return }
+
+        let code = gameCode
+        let session = categoryPollSession
+        categoryRefreshTask = Task { [weak self] in
+            while let self, self.categoryRefreshRequested, !Task.isCancelled {
+                self.categoryRefreshRequested = false
+                do {
+                    let state: CategoryPollState = try await Self.withHubTimeout {
+                        try await connection.invoke(
+                            method: "GetCategoryPoll", arguments: code, CategoryPollState.version
+                        )
+                    }
+                    guard !Task.isCancelled else { return }
+                    let previousPollID = self.categoryPoll?.id
+                    self.applyCategoryPoll(state)
+                    if self.isRecoveringCategoryBallot {
+                        self.isRecoveringCategoryBallot = false
+                        if let poll = self.categoryPoll, poll.id == previousPollID,
+                           poll.canSubmit(at: .now, deadline: self.categoryPollDeadline) {
+                            self.categoryBallotMessage = "No vote was recorded. You can try again."
+                        } else {
+                            self.categoryBallotMessage = nil
+                        }
+                    }
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    if case SignalRError.invocationError(let message) = error,
+                       message.localizedCaseInsensitiveContains("Unknown hub method")
+                        || message.localizedCaseInsensitiveContains("Method does not exist") {
+                        self.categoryPollUnavailable = true
+                        self.categoryPoll = nil
+                        self.isRecoveringCategoryBallot = false
+                        break
+                    }
+
+                    // An invalidation or deadline read can fail even while the transport is connected.
+                    try? await Task.sleep(for: .seconds(2))
+                    guard !Task.isCancelled else { return }
+                    self.categoryRefreshRequested = true
+                }
+                if self.categoryPollUnavailable { break }
+            }
+            if !Task.isCancelled, self?.categoryPollSession == session {
+                self?.categoryRefreshTask = nil
+            }
+        }
+    }
+
+    private func applyCategoryPoll(_ state: CategoryPollState) {
+        categoryPollUnavailable = state.version != CategoryPollState.version
+        if categoryPoll?.id != state.poll?.id || state.poll?.acceptedOptionId != nil {
+            categoryBallotMessage = nil
+        }
+        categoryPoll = state.poll
+        categoryDeadlineTask?.cancel()
+        categoryDeadlineTask = nil
+
+        guard let poll = categoryPoll, poll.status == .open else { return }
+        let deadline = ContinuousClock.now.advanced(by: .milliseconds(max(0, poll.remainingMilliseconds)))
+        categoryPollDeadline = deadline
+        categoryDeadlineTask = Task { [weak self] in
+            try? await ContinuousClock().sleep(until: deadline)
+            guard !Task.isCancelled else { return }
+            self?.requestCategoryPoll()
+        }
+    }
+
+    func submitCategoryBallot(pollID: UUID, optionID: String) async {
+        guard isJoined, connectionState == .connected,
+              !isSubmittingCategoryBallot, !isRecoveringCategoryBallot,
+              let connection, let poll = categoryPoll, poll.id == pollID,
+              poll.canSubmit(at: .now, deadline: categoryPollDeadline),
+              poll.options.contains(where: { $0.id == optionID }) else { return }
+
+        // A read begun before the vote cannot overwrite the resulting receipt.
+        categoryRefreshTask?.cancel()
+        categoryRefreshTask = nil
+        isSubmittingCategoryBallot = true
+        categoryBallotMessage = nil
+        let code = gameCode
+        let session = categoryPollSession
+        defer {
+            if categoryPollSession == session {
+                isSubmittingCategoryBallot = false
+                requestCategoryPoll()
+            }
+        }
+
+        do {
+            let result: CategoryBallotResult = try await Self.withHubTimeout {
+                try await connection.invoke(
+                    method: "CastCategoryBallot",
+                    arguments: code, CategoryPollState.version, pollID.uuidString, optionID
+                )
+            }
+            guard categoryPollSession == session else { return }
+            applyCategoryPoll(result.state)
+            if categoryPoll?.id == pollID {
+                switch result.status {
+                case "accepted", "alreadyVoted", "closed", "stalePoll":
+                    break
+                case "notEligible":
+                    categoryBallotMessage = "Rejoin the game to vote."
+                case "invalidOption":
+                    categoryBallotMessage = "Choose a category from the current ballot."
+                default:
+                    categoryBallotMessage = "The server could not accept your vote."
+                }
+            }
+        } catch {
+            guard categoryPollSession == session else { return }
+            isRecoveringCategoryBallot = true
+            categoryBallotMessage = "Could not verify your vote. Checking with the server."
+        }
+    }
+
+    private struct HubInvocationTimeout: LocalizedError {
+        var errorDescription: String? { "The server took too long to respond." }
+    }
+
+    private static func withHubTimeout<Value>(
+        _ invoke: @escaping () async throws -> Value
+    ) async throws -> Value {
+        // SignalR 1.0 does not cancel an invocation that is awaiting its completion message.
+        let (results, continuation) = AsyncThrowingStream<Value, Error>.makeStream()
+        let invocation = Task {
+            do {
+                try Task.checkCancellation()
+                continuation.yield(try await invoke())
+                continuation.finish()
+            } catch {
+                continuation.finish(throwing: error)
+            }
+        }
+        let timeout = Task {
+            try await Task.sleep(for: .seconds(8))
+            continuation.finish(throwing: HubInvocationTimeout())
+        }
+        defer {
+            invocation.cancel()
+            timeout.cancel()
+        }
+
+        for try await result in results {
+            return result
+        }
+        throw CancellationError()
     }
 
     func submitFinalWager() async {
@@ -401,13 +593,13 @@ final class PlayerViewModel: ObservableObject {
     }
 
     private func registerPlayer(on connection: HubConnection) async throws {
-        try await connection.send(
-            method: "connectPlayer",
-            arguments: gameCode.uppercased(),
-            team.trimmingCharacters(in: .whitespacesAndNewlines),
-            name.trimmingCharacters(in: .whitespacesAndNewlines),
-            identityStore.playerID(for: gameCode)
-        )
+        let code = gameCode.uppercased()
+        let team = team.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let playerID = identityStore.playerID(for: gameCode)
+        let _: Void = try await Self.withHubTimeout {
+            try await connection.invoke(method: "connectPlayer", arguments: code, team, name, playerID)
+        }
     }
 
     private func applyEarlyBuzzLockout() {

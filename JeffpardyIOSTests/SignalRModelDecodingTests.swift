@@ -50,6 +50,83 @@ final class SignalRModelDecodingTests: XCTestCase {
         XCTAssertEqual(round.categories.first?.formattedAirDate, "8/20/2026")
     }
 
+    func testCategoryPollIgnoresAnUnsupportedVersion() throws {
+        let state = try JSONDecoder().decode(
+            CategoryPollState.self,
+            from: Data(#"{"version":2,"poll":{"differentShape":true}}"#.utf8)
+        )
+
+        XCTAssertEqual(state.version, 2)
+        XCTAssertNil(state.poll)
+    }
+
+    func testCategoryPollDecodesNoVisiblePoll() throws {
+        let state = try JSONDecoder().decode(
+            CategoryPollState.self,
+            from: Data(#"{"version":1,"poll":null}"#.utf8)
+        )
+
+        XCTAssertEqual(state.version, CategoryPollState.version)
+        XCTAssertNil(state.poll)
+    }
+
+    func testCategoryBallotReceiptAndWinnersUseServerOptionOrder() throws {
+        let result = try JSONDecoder().decode(
+            CategoryBallotResult.self,
+            from: Data(
+                """
+                {
+                  "status": "alreadyVoted",
+                  "state": {
+                    "version": 1,
+                    "poll": {
+                      "id": "4a8fcafa-faf5-4ec5-85b0-966b590a3daf",
+                      "status": "confirmed",
+                      "remainingMilliseconds": 0,
+                      "options": [{"id":"0","title":"Canadian Cities"},{"id":"1","title":"Astronomy"}],
+                      "canVote": true,
+                      "acceptedOptionId": "1",
+                      "winnerIds": ["1", "0"],
+                      "counts": null
+                    }
+                  }
+                }
+                """.utf8
+            )
+        )
+        let poll = try XCTUnwrap(result.state.poll)
+
+        XCTAssertEqual(result.status, "alreadyVoted")
+        XCTAssertEqual(poll.status, .confirmed)
+        XCTAssertEqual(poll.acceptedOptionId.flatMap(poll.title(for:)), "Astronomy")
+        XCTAssertEqual(poll.winnerIds?.compactMap(poll.title(for:)), ["Astronomy", "Canadian Cities"])
+        XCTAssertFalse(poll.canSubmit(at: .now, deadline: .now.advanced(by: .seconds(10))))
+    }
+
+    func testOpenCategoryPollStopsAcceptingVotesAtDeadline() throws {
+        let poll = try JSONDecoder().decode(
+            CategoryPoll.self,
+            from: Data(
+                """
+                {
+                  "id": "4a8fcafa-faf5-4ec5-85b0-966b590a3daf",
+                  "status": "open",
+                  "remainingMilliseconds": 12345,
+                  "options": [{"id":"0","title":"Canadian Cities"}],
+                  "canVote": true,
+                  "acceptedOptionId": null,
+                  "winnerIds": null
+                }
+                """.utf8
+            )
+        )
+        let now = ContinuousClock.now
+        let deadline = now.advanced(by: .milliseconds(poll.remainingMilliseconds))
+
+        XCTAssertTrue(poll.canSubmit(at: now, deadline: deadline))
+        XCTAssertFalse(poll.canSubmit(at: deadline, deadline: deadline))
+    }
+
     func testHostClueDecodesServerPayload() throws {
         let data = Data(
             """
