@@ -135,7 +135,7 @@ jobs:
       # externally-managed-environment, so use a tool-cache Python instead.
       - name: Set up Python for App Store Connect
         if: ${{ inputs.submit_for_beta_review }}
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
