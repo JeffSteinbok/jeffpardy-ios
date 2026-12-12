@@ -8,7 +8,7 @@ An iOS companion for [Jeffpardy](https://github.com/JeffSteinbok/jeffpardy) with
 
 ## Requirements
 
-- Xcode 16 or later
+- Xcode 27.2 (27B52) with the iOS 27.2 SDK to match CI
 - XcodeGen
 - iOS 17 or later
 
