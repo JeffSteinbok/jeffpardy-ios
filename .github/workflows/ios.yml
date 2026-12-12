@@ -1,0 +1,31 @@
+name: iOS
+
+on: pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  simulator:
+    name: Unsigned build and tests
+    runs-on: xcode-27
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode and generate project
+        run: bash .github/setup-ios.sh
+
+      - name: Build for iOS
+        run: |
+          xcodebuild build -project JeffpardyIOS.xcodeproj -scheme JeffpardyIOS \
+            -configuration Release -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Run simulator tests
+        run: |
+          xcodebuild test -project JeffpardyIOS.xcodeproj -scheme JeffpardyIOS \
+            -destination "$IOS_SIMULATOR" -parallel-testing-enabled NO \
+            CODE_SIGNING_ALLOWED=NO
