@@ -1,6 +1,6 @@
 # Jeffpardy 1.1 · US English
 
-**Hold submission and release.** This packet describes the mainline companion, independent of other feature branches. No App Store Connect state was inspected or changed. Recheck against the selected binary.
+**Unlisted submission draft only.** Keep this separate from TestFlight. Restore the in-app privacy link after the approved site is live and before App Review. No App Store Connect state was inspected or changed. Recheck against the selected binary.
 
 ## Product page
 
@@ -27,7 +27,7 @@ You need an internet connection and a live web-hosted game. The host display req
 
 **What's New** (only for an update, verify against the last public build)
 
-The home screen now links to the privacy policy. The camera permission prompt explains how to scan player and host codes.
+Compare both six-category boards during a room vote and see which board won. Choose a saved player when your host has a room roster, or join with a name as before.
 
 ## Review Notes
 
@@ -41,7 +41,7 @@ Copy the following after merge and a clean walkthrough. Confirm the sample link 
 > 4. For host display review, start a fresh custom game as in step 1. Before entering the lobby, choose Host a Game > Scan Host Code in the app on a supported physical device, allow camera access and scan the private secondary window QR on the web setup page. Keep it private. Enter the lobby and join using the lobby player link in another browser tab or a second device. Start Game and select a clue. The app shows the host's clue and answer. Activate the buzzer and buzz from the web player to see the result. With local discovery enabled, a second nearby iOS player can also find the game.
 > 5. Close the tabs when done. If the session expires, repeat step 1 to generate fresh codes.
 
-**Preflight** — [review-game.json](review-game.json) has two six-category rounds with five clues each and one final clue. The live host bundle exposes the import and lobby controls. The web source skips room registration without stored access. Still test the complete flow on production with synthetic aliases, including camera permission denial, manual join, nearby discovery, reconnection and a second device. Confirm the selected app can exercise all server-enabled features including category voting. If any feature requires restricted access, supply renewable dedicated review access and steps privately, including any necessary sample QR or video. Keep services available throughout review. Never use a personal session or publish host credentials.
+**Preflight** — [review-game.json](review-game.json) has two six-category rounds with five clues each and one final clue. The live host bundle exposes the import and lobby controls. The web source skips room registration without stored access. Still test the complete flow on production with synthetic aliases, including camera permission denial, manual join, nearby discovery, reconnection and a second device. **The custom path covers category votes only.** For the full-board ballot the owner must provide renewable, dedicated access to an authorized room privately, including any necessary sample QR or video. Add those instructions to Review Notes and verify saved-player access with a synthetic roster. Start a six-category game in that room, end round one and select Start vote. Choose one board on iOS, submit, resolve any tie in the browser, then Confirm board and Start round. Verify the winning board on both screens. Keep services available throughout review. Never use a personal session or publish host credentials.
 
 ## Unlisted request draft
 
