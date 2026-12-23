@@ -57,16 +57,18 @@ xcodebuild -quiet build -project JeffpardyIOS.xcodeproj -scheme JeffpardyIOS \
 app="$work/build/Build/Products/Debug-iphonesimulator/JeffpardyIOS.app"
 plutil -lint "$app/PrivacyInfo.xcprivacy"
 runtime="com.apple.CoreSimulator.SimRuntime.iOS-$(xcrun --sdk iphonesimulator --show-sdk-version | tr . -)"
-for model in iPhone-17 iPhone-17-Pro-Max iPad-Pro-13-inch-M4; do
+if [[ $# -eq 0 ]]; then set -- iPhone-17 iPhone-17-Pro-Max iPad-Pro-13-inch-M4; fi
+for model in "$@"; do
     type="com.apple.CoreSimulator.SimDeviceType.$model"
     case "$model" in
         iPhone-17) size=1206x2622 ;;
         iPhone-17-Pro-Max) size=1320x2868 ;;
-        iPad-*)
+        iPad-Pro-13-inch-M4)
             size=2064x2752
             # Some runtimes distinguish iPads with different RAM capacities.
             type=$(xcrun simctl list devicetypes | grep -o "${type}[^)]*" | head -1)
             ;;
+        *) echo "Unsupported simulator: $model" >&2; exit 1 ;;
     esac
     device=$(xcrun simctl create "Store-$model" "$type" "$runtime")
     xcrun simctl bootstatus "$device" -b
@@ -82,7 +84,7 @@ for model in iPhone-17 iPhone-17-Pro-Max iPad-Pro-13-inch-M4; do
             echo "$model produced $actual, expected $size" >&2
             exit 1
         fi
-        cp "$file" "$out/"
+        sips -s format jpeg -s formatOptions best "$file" --out "$out/$model-$screen.jpg"
     done
     xcrun simctl delete "$device"
     device=
