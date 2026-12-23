@@ -29,3 +29,12 @@ jobs:
           xcodebuild test -project JeffpardyIOS.xcodeproj -scheme JeffpardyIOS \
             -destination "$IOS_SIMULATOR" -parallel-testing-enabled NO \
             CODE_SIGNING_ALLOWED=NO
+
+      - name: Capture offline store candidates
+        run: bash AppStore/capture.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: AppStore/screenshots/*.png
+          if-no-files-found: error

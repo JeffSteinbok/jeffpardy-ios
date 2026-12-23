@@ -25,7 +25,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: net.steinbok.Jeffpardy
-        MARKETING_VERSION: "1.0"
+        MARKETING_VERSION: "1.1"
         CURRENT_PROJECT_VERSION: "11"
         TARGETED_DEVICE_FAMILY: "1,2"
         SUPPORTS_MACCATALYST: false
@@ -52,7 +52,7 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         NSLocalNetworkUsageDescription: Jeffpardy uses the local network to show nearby games you can join.
         NSBluetoothAlwaysUsageDescription: Jeffpardy uses Bluetooth to discover games hosted nearby.
-        NSCameraUsageDescription: Jeffpardy uses the camera to scan a host secondary-window QR code.
+        NSCameraUsageDescription: Jeffpardy uses the camera to scan a public game QR code to join or a private host QR code to show clues.
         NSBonjourServices:
           - _jeffpardy._tcp
         ITSAppUsesNonExemptEncryption: false

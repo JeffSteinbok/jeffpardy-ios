@@ -1,0 +1,72 @@
+#!/bin/bash
+# Run from the repo root on a Mac with the CI iOS simulator runtime.
+set -euo pipefail
+out="$PWD/AppStore/screenshots"
+mkdir -p "$out"
+work=$(mktemp -d)
+device=
+cleanup() {
+    if [[ -n "$device" ]]; then xcrun simctl delete "$device" || true; fi
+    rm -rf "$work"
+}
+trap cleanup EXIT
+cp -R JeffpardyIOS JeffpardyIOS.xcodeproj JeffpardyIOSTests "$work/"
+cd "$work"
+
+# Seed the real screens only in the disposable simulator source copy.
+# shellcheck disable=SC2016
+python3 -c '
+from pathlib import Path
+def replace(file, old, new):
+    path = Path("JeffpardyIOS", file + ".swift")
+    s = path.read_text()
+    assert s.count(old) == 1, old
+    path.write_text(s.replace(old, new))
+
+replace("App/RootView", "destination = AppDestination.chooser", """destination: AppDestination = ProcessInfo.processInfo.arguments.contains("player") ? .player : .hostScanner""")
+replace("Player/PlayerView", "nearbyBrowser.start()", "// Offline fixture")
+replace("Player/PlayerViewModel", "name = identityStore.lastPlayerName", """
+        gameCode = "DEMO42"
+        connectionState = .connected
+        isJoined = true
+        buzzerState = .ready
+        name = "Comet"
+        scores = ["Orbit": 1200, "Nova": 800, "Lunar": 600]
+        for (team, alias) in [("Orbit", "Comet"), ("Nova", "Vega"), ("Lunar", "Eclipse")] {
+            teams[team] = Team(name: team, players: [Player(team: team, name: alias, connectionId: "")])
+        }""")
+replace("Player/PlayerViewModel", "team = identityStore.lastTeamName", "team = \"Orbit\"")
+replace("HostSecondary/HostSecondaryView", "var gameCode = \"\"", "var gameCode = \"DEMO42\"")
+replace("HostSecondary/HostSecondaryViewModel", "self.hubURL = hubURL", """
+        self.hubURL = hubURL
+        connectionState = .connected
+        if ProcessInfo.processInfo.arguments.contains("board") {
+            let titles = ["Night Sky", "At Sea", "City Lights", "Tiny Tools", "Wild Wings", "Under Ice"]
+            displayState = .round(HostGameRound(id: 0, categories: titles.map {
+                HostCategory(title: $0, comment: nil, airDate: nil)
+            }))
+        } else {
+            displayState = .clue(HostClue(clue: "On a map of our solar system, this ringed planet sits between Jupiter and Uranus.", question: "Saturn"))
+            topBuzzers = [BuzzerAttempt(player: Player(team: "Orbit", name: "Comet", connectionId: ""), time: 312)]
+        }""")
+'
+xcodebuild -quiet build -project JeffpardyIOS.xcodeproj -scheme JeffpardyIOS \
+    -configuration Debug -destination 'generic/platform=iOS Simulator' \
+    -derivedDataPath "$work/build" CODE_SIGNING_ALLOWED=NO
+app="$work/build/Build/Products/Debug-iphonesimulator/JeffpardyIOS.app"
+plutil -lint "$app/PrivacyInfo.xcprivacy"
+runtime="com.apple.CoreSimulator.SimRuntime.iOS-$(xcrun --sdk iphonesimulator --show-sdk-version | tr . -)"
+for model in iPhone-17 iPhone-17-Pro-Max iPad-Pro-13-inch-M4; do
+    type=$(xcrun simctl list devicetypes | grep -o "com.apple.CoreSimulator.SimDeviceType.$model[^)]*" | head -1)
+    device=$(xcrun simctl create "Store-$model" "$type" "$runtime")
+    xcrun simctl bootstatus "$device" -b
+    xcrun simctl install "$device" "$app"
+    xcrun simctl status_bar "$device" override --time 9:41 --batteryState charged --batteryLevel 100
+    for screen in player board clue; do
+        xcrun simctl launch --terminate-running-process "$device" net.steinbok.Jeffpardy "$screen"
+        sleep 7
+        xcrun simctl io "$device" screenshot "$out/$model-$screen.png"
+    done
+    xcrun simctl delete "$device"
+    device=
+done
