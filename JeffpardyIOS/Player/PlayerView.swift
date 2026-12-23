@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import AudioToolbox
+import AVFoundation
 
 struct PlayerView: View {
     @Binding var pendingGameCode: String?
@@ -21,6 +22,9 @@ struct PlayerView: View {
                         finalJeffpardyView
                     } else if let poll = viewModel.categoryPoll {
                         categoryVotingView(poll)
+                    } else if let feed = viewModel.feed {
+                        LivePlayerView(model: viewModel, playback: viewModel.playback,
+                                       feed: feed, buzzerColor: buzzerColor, buzz: buzz)
                     } else {
                         buzzerView
                     }
@@ -69,6 +73,16 @@ struct PlayerView: View {
                         }
                     }
 
+                    if viewModel.feed != nil {
+                        ToolbarItem(placement: .principal) {
+                            if viewModel.finalPhase == .inactive && !viewModel.isGameOver {
+                                handicapPicker
+                            }
+                        }
+                        ToolbarItem(placement: .topBarTrailing) {
+                            PlayerMuteButton(playback: viewModel.playback)
+                        }
+                    }
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("Leave") {
                             Task {
@@ -106,6 +120,10 @@ struct PlayerView: View {
         }
         .onDisappear {
             nearbyBrowser.stop()
+            viewModel.playback.stop()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { _ in
+            viewModel.playback.stop()
         }
         .fullScreenCover(isPresented: $isShowingScanner) {
             playerQRScanner
@@ -114,6 +132,7 @@ struct PlayerView: View {
             consumePendingGameCode()
         }
         .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .background { viewModel.suspendGame() }
             guard newPhase == .active, !viewModel.gameCode.isEmpty else {
                 return
             }
@@ -126,7 +145,7 @@ struct PlayerView: View {
                 return
             }
             UINotificationFeedbackGenerator().notificationOccurred(.success)
-            AudioServicesPlaySystemSound(1025)
+            if viewModel.feed == nil || !viewModel.playback.muted { AudioServicesPlaySystemSound(1025) }
         }
     }
 
@@ -578,14 +597,18 @@ struct PlayerView: View {
                 .foregroundStyle(.white.opacity(0.8))
                 .frame(minHeight: 36)
 
-            Picker("Handicap", selection: $viewModel.handicap) {
-                ForEach(Array(stride(from: 0, through: 300, by: 50)), id: \.self) { value in
-                    Text("\(value) ms").tag(value)
-                }
-            }
-            .pickerStyle(.menu)
-            .tint(JeffpardyTheme.gold)
+            handicapPicker
         }
+    }
+
+    private var handicapPicker: some View {
+        Picker("Handicap", selection: $viewModel.handicap) {
+            ForEach(Array(stride(from: 0, through: 300, by: 50)), id: \.self) { value in
+                Text("\(value) ms").tag(value)
+            }
+        }
+        .pickerStyle(.menu)
+        .tint(JeffpardyTheme.gold)
     }
 
     private var playerScoreboard: some View {
@@ -665,18 +688,22 @@ struct PlayerView: View {
     private var finalJeffpardyView: some View {
         ScrollView {
             VStack(spacing: 14) {
-                buzzerHeader
-
-                Text("FINAL JEFFPARDY")
-                    .font(.title2.weight(.black))
-                    .tracking(1.5)
+                if let feed = viewModel.feed {
+                    PlayerScores(model: viewModel)
+                    PlayerPresentation(feed: feed)
+                } else {
+                    buzzerHeader
+                    Text("FINAL JEFFPARDY")
+                        .font(.title2.weight(.black))
+                        .tracking(1.5)
+                }
 
                 JeffpardyCard {
                     VStack(spacing: 14) {
                         Text("\(viewModel.name) • \(viewModel.team)")
                             .font(.headline.weight(.black))
 
-                        if viewModel.finalWager == nil {
+                        if !viewModel.wagerRecorded && viewModel.finalPhase == .wager {
                             Text("ENTER YOUR WAGER")
                                 .font(.headline.weight(.black))
                             Text("You may wager from 0 to \(viewModel.finalMaxWager.formatted()).")
@@ -697,9 +724,9 @@ struct PlayerView: View {
                                 }
                             }
                             .buttonStyle(JeffpardyPrimaryButtonStyle())
-                        } else {
+                        } else if viewModel.wagerRecorded {
                             Label(
-                                "Wager locked: \(viewModel.finalWager?.formatted() ?? "0")",
+                                viewModel.finalWager.map { "Wager locked: \($0.formatted())" } ?? "Wager locked",
                                 systemImage: "lock.fill"
                             )
                             .font(.headline.weight(.bold))
@@ -741,8 +768,9 @@ struct PlayerView: View {
                     }
                 }
                 .frame(maxWidth: 520)
+                .disabled(viewModel.connectionState != .connected)
 
-                playerScoreboard
+                if viewModel.feed == nil { playerScoreboard }
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
@@ -761,7 +789,7 @@ struct PlayerView: View {
                 .font(.title.weight(.black))
                 .tracking(1.5)
 
-            playerScoreboard
+            if viewModel.feed != nil { PlayerScores(model: viewModel) } else { playerScoreboard }
 
             Spacer()
         }

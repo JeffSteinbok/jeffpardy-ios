@@ -29,6 +29,12 @@ final class PlayerViewModel: ObservableObject {
     @Published private(set) var categoryBallotMessage: String?
     @Published private var isJoining = false
 
+    @Published private(set) var feed: PlayerFeed?
+    @Published private(set) var wagerRecorded = false
+    let playback = PlayerPlayback()
+    private var awaitingSnapshot = false
+    private var teamLocked = false
+
     private let hubURL: URL
     private let identityStore: PlayerIdentityStore
     private var connection: HubConnection?
@@ -36,7 +42,7 @@ final class PlayerViewModel: ObservableObject {
     private var earlyBuzzUnlockTask: Task<Void, Never>?
     private var finalClueShownAt: ContinuousClock.Instant?
     private var categoryPollUnavailable = false
-    private var categoryPollSession = UUID()
+    private var registrationID = UUID()
     private var categoryRefreshTask: Task<Void, Never>?
     private var categoryRefreshRequested = false
     private var categoryDeadlineTask: Task<Void, Never>?
@@ -88,9 +94,11 @@ final class PlayerViewModel: ObservableObject {
 
         do {
             try await newConnection.start()
+            guard connection === newConnection else { return }
             connectionState = .connected
             try await registerPlayerLobby(on: newConnection)
         } catch {
+            guard connection === newConnection else { return }
             connectionState = .disconnected
             errorMessage = "Unable to find that game: \(error.localizedDescription)"
             connection = nil
@@ -117,6 +125,7 @@ final class PlayerViewModel: ObservableObject {
                 team: team.trimmingCharacters(in: .whitespacesAndNewlines)
             )
             isJoined = true
+            followGame(on: connection)
             requestCategoryPoll()
         } catch {
             guard self.connection === connection else { return }
@@ -133,10 +142,10 @@ final class PlayerViewModel: ObservableObject {
         let previousConnection = connection
         connection = nil
         connectionState = .reconnecting
-        pauseCategoryPolling()
-        let session = categoryPollSession
+        pauseSession()
+        let session = registrationID
         await previousConnection?.stop()
-        guard categoryPollSession == session else { return }
+        guard registrationID == session else { return }
         errorMessage = nil
         let newConnection = makeConnection()
         connection = newConnection
@@ -144,6 +153,7 @@ final class PlayerViewModel: ObservableObject {
 
         do {
             try await newConnection.start()
+            guard connection === newConnection else { return }
             if wasJoined {
                 try await registerPlayer(on: newConnection)
             } else {
@@ -151,6 +161,7 @@ final class PlayerViewModel: ObservableObject {
             }
             guard connection === newConnection else { return }
             connectionState = .connected
+            if wasJoined { followGame(on: newConnection) }
             requestCategoryPoll()
         } catch {
             guard connection === newConnection else { return }
@@ -162,7 +173,7 @@ final class PlayerViewModel: ObservableObject {
     }
 
     func buzz() async {
-        guard isJoined else {
+        guard isJoined, connectionState == .connected, let connection else {
             return
         }
 
@@ -177,7 +188,7 @@ final class PlayerViewModel: ObservableObject {
         buzzerState = .submitted(reactionTime: reactionTime)
 
         do {
-            try await connection?.send(
+            try await connection.send(
                 method: "buzzIn",
                 arguments: gameCode,
                 reactionTime,
@@ -185,6 +196,7 @@ final class PlayerViewModel: ObservableObject {
                 identityStore.playerID(for: gameCode)
             )
         } catch {
+            guard self.connection === connection, self.buzzerActivatedAt == buzzerActivatedAt else { return }
             buzzerState = .ready
             errorMessage = "The buzz could not be sent: \(error.localizedDescription)"
         }
@@ -195,7 +207,7 @@ final class PlayerViewModel: ObservableObject {
         earlyBuzzUnlockTask = nil
         let previousConnection = connection
         connection = nil
-        pauseCategoryPolling()
+        pauseSession()
         categoryPoll = nil
         isJoined = false
         connectionState = .disconnected
@@ -206,6 +218,7 @@ final class PlayerViewModel: ObservableObject {
         isGameOver = false
         finalPhase = .inactive
         finalMaxWager = 0
+        wagerRecorded = false
         finalWagerText = ""
         finalWager = nil
         finalResponse = ""
@@ -215,46 +228,82 @@ final class PlayerViewModel: ObservableObject {
     }
 
     private func registerHandlers(on connection: HubConnection) async {
-        await connection.on("updateUsers") { [weak self] (teams: [String: Team]) in
+        await connection.on("playerSync") { [weak self, weak connection] (snapshot: PlayerSnapshot) in
             await MainActor.run {
+                guard let self, let connection, self.connection === connection,
+                      self.awaitingSnapshot else { return }
+                self.awaitingSnapshot = false
+                self.restore(snapshot)
+            }
+        }
+
+        await connection.on("playerView") { [weak self, weak connection] (view: PlayerProjection) in
+            await MainActor.run {
+                guard let connection, self?.connection === connection else { return }
+                self?.feed?.receive(view)
+            }
+        }
+
+        await connection.on("playerMedia") { [weak self, weak connection] (event: PlayerCue) in
+            await MainActor.run {
+                guard let connection, self?.connection === connection else { return }
+                self?.receive(event)
+            }
+        }
+
+        await connection.on("updateUsers") { [weak self, weak connection] (teams: [String: Team]) in
+            await MainActor.run {
+                guard let connection, self?.connection === connection else { return }
                 self?.teams = teams
             }
         }
 
-        await connection.on("broadcastScores") { [weak self] (scores: [String: Int]) in
+        await connection.on("broadcastScores") { [weak self, weak connection] (scores: [String: Int]) in
             await MainActor.run {
+                guard let connection, self?.connection === connection else { return }
                 self?.scores = scores
             }
         }
 
-        await connection.on("endGame") { [weak self] (scores: [String: Int]) in
+        await connection.on("endGame") { [weak self, weak connection] (scores: [String: Int]) in
             await MainActor.run {
+                guard let connection, self?.connection === connection else { return }
                 self?.scores = scores
                 self?.isGameOver = true
                 self?.finalPhase = .inactive
             }
         }
 
-        await connection.on("activateBuzzer") { [weak self] in
+        await connection.on("activateBuzzer") { [weak self, weak connection] in
             await MainActor.run {
+                guard let connection, self?.connection === connection else { return }
+                if self?.feed != nil && self?.teamLocked == true {
+                    self?.buzzerState = .locked
+                    return
+                }
                 self?.buzzerActivatedAt = .now
                 self?.buzzerState = .ready
             }
         }
 
-        await connection.on("resetBuzzer") { [weak self] in
+        await connection.on("resetBuzzer") { [weak self, weak connection] in
             await MainActor.run {
+                guard let connection, self?.connection === connection else { return }
+                self?.teamLocked = false
                 self?.buzzerActivatedAt = nil
                 self?.buzzerState = .inactive
             }
         }
 
         await connection.on("assignWinner") {
-            [weak self] (player: Player, reactionTime: Int, _: [BuzzerAttempt]) in
+            [weak self, weak connection] (player: Player, reactionTime: Int, _: [BuzzerAttempt]) in
             await MainActor.run {
+                guard let connection, self?.connection === connection else { return }
                 guard let self else {
                     return
                 }
+                self.feed?.stopClock()
+                if player.team == self.team { self.teamLocked = true }
                 self.buzzerState = .winner(
                     name: player.name,
                     team: player.team,
@@ -266,8 +315,9 @@ final class PlayerViewModel: ObservableObject {
             }
         }
 
-        await connection.on("startFinalJeffpardy") { [weak self] (scores: [String: Int]) in
+        await connection.on("startFinalJeffpardy") { [weak self, weak connection] (scores: [String: Int]) in
             await MainActor.run {
+                guard let connection, self?.connection === connection else { return }
                 guard let self, !self.team.isEmpty else {
                     return
                 }
@@ -277,6 +327,7 @@ final class PlayerViewModel: ObservableObject {
                 self.finalMaxWager = max(scores[self.team] ?? 0, 0)
                 self.finalPhase = .wager
                 if isNewFinal {
+                    self.wagerRecorded = false
                     self.finalWager = nil
                     self.finalWagerText = self.finalMaxWager == 0 ? "0" : ""
                     self.finalResponse = ""
@@ -284,7 +335,7 @@ final class PlayerViewModel: ObservableObject {
                     self.finalClueShownAt = nil
                 }
 
-                if self.finalMaxWager == 0 && self.finalWager == nil {
+                if self.connectionState == .connected && self.finalMaxWager == 0 && !self.wagerRecorded {
                     Task {
                         await self.submitFinalWager()
                     }
@@ -292,15 +343,18 @@ final class PlayerViewModel: ObservableObject {
             }
         }
 
-        await connection.on("showFinalJeffpardyClue") { [weak self] in
+        await connection.on("showFinalJeffpardyClue") { [weak self, weak connection] in
             await MainActor.run {
+                guard let connection, self?.connection === connection else { return }
                 self?.finalClueShownAt = .now
                 self?.finalPhase = .response
             }
         }
 
-        await connection.on("endFinalJeffpardy") { [weak self] in
+        await connection.on("endFinalJeffpardy") { [weak self, weak connection] in
             await MainActor.run {
+                guard let connection, self?.connection === connection else { return }
+                self?.feed?.stopClock()
                 self?.finalPhase = .ended
             }
         }
@@ -316,7 +370,7 @@ final class PlayerViewModel: ObservableObject {
             await MainActor.run {
                 guard let self, let connection, self.connection === connection else { return }
                 self.connectionState = .reconnecting
-                self.pauseCategoryPolling()
+                self.pauseSession()
             }
         }
 
@@ -331,6 +385,7 @@ final class PlayerViewModel: ObservableObject {
                     }
                     guard self.connection === connection else { return }
                     self.connectionState = .connected
+                    if self.isJoined { self.followGame(on: connection) }
                     self.requestCategoryPoll()
                 } catch {
                     guard self.connection === connection else { return }
@@ -344,7 +399,7 @@ final class PlayerViewModel: ObservableObject {
             await MainActor.run {
                 guard let self, let connection, self.connection === connection else { return }
                 self.connectionState = .disconnected
-                self.pauseCategoryPolling()
+                self.pauseSession()
                 if let error {
                     self.errorMessage = "Connection closed: \(error.localizedDescription)"
                 }
@@ -352,8 +407,76 @@ final class PlayerViewModel: ObservableObject {
         }
     }
 
-    private func pauseCategoryPolling() {
-        categoryPollSession = UUID()
+    private func followGame(on connection: HubConnection) {
+        let code = gameCode
+        let session = registrationID
+        awaitingSnapshot = true
+        Task { [weak self] in
+            guard self?.registrationID == session else { return }
+            // Optional capability. Never block joining, voting or the buzzer on this call.
+            let _: Void? = try? await Self.withHubTimeout {
+                try await connection.invoke(method: "FollowGame", arguments: code)
+            }
+            guard let self, self.registrationID == session else { return }
+            self.awaitingSnapshot = false
+            // A phase replay may have arrived while timed input was disconnected.
+            if self.finalPhase == .wager && self.finalMaxWager == 0 && !self.wagerRecorded {
+                await self.submitFinalWager()
+            }
+        }
+    }
+
+    private func receive(_ event: PlayerCue) {
+        guard feed?.accept(event) == true, let feed else { return }
+        playback.replace(with: event, from: hubURL, feed: feed)
+    }
+
+    private func restore(_ snapshot: PlayerSnapshot) {
+        let now = ContinuousClock.now
+        feed = PlayerFeed(serverNow: snapshot.serverNow, now: now)
+        if let view = snapshot.view { feed?.receive(view, now: now) }
+        if let scores = snapshot.scores { self.scores = scores }
+        teamLocked = snapshot.locked
+        earlyBuzzUnlockTask?.cancel()
+        buzzerActivatedAt = nil
+        if let winner = snapshot.winner {
+            feed?.stopClock()
+            buzzerState = .winner(name: winner.name, team: winner.team, reactionTime: snapshot.winningTime ?? 0)
+        } else if teamLocked {
+            buzzerState = .locked
+        } else if snapshot.active {
+            buzzerActivatedAt = now - .milliseconds(max(0, snapshot.elapsed))
+            buzzerState = .ready
+        } else {
+            buzzerState = .inactive
+        }
+        if finalPhase != .inactive {
+            if let recorded = snapshot.wagered {
+                wagerRecorded = recorded
+                if !recorded { finalWager = nil }
+            }
+            if let answered = snapshot.answered { isFinalResponseSubmitted = answered }
+            if finalPhase == .response, let elapsed = snapshot.finalElapsed {
+                finalClueShownAt = now - .milliseconds(max(0, elapsed))
+            }
+        }
+        if let media = snapshot.media { receive(media) }
+    }
+
+    func suspendGame() {
+        awaitingSnapshot = false
+        feed = nil
+        playback.stop()
+        teamLocked = false
+        earlyBuzzUnlockTask?.cancel()
+        buzzerActivatedAt = nil
+        buzzerState = .inactive
+        finalClueShownAt = nil
+    }
+
+    private func pauseSession() {
+        suspendGame()
+        registrationID = UUID()
         categoryRefreshTask?.cancel()
         categoryRefreshTask = nil
         categoryDeadlineTask?.cancel()
@@ -373,7 +496,7 @@ final class PlayerViewModel: ObservableObject {
         guard categoryRefreshTask == nil, !isSubmittingCategoryBallot else { return }
 
         let code = gameCode
-        let session = categoryPollSession
+        let session = registrationID
         categoryRefreshTask = Task { [weak self] in
             while let self, self.categoryRefreshRequested, !Task.isCancelled {
                 self.categoryRefreshRequested = false
@@ -413,7 +536,7 @@ final class PlayerViewModel: ObservableObject {
                 }
                 if self.categoryPollUnavailable { break }
             }
-            if !Task.isCancelled, self?.categoryPollSession == session {
+            if !Task.isCancelled, self?.registrationID == session {
                 self?.categoryRefreshTask = nil
             }
         }
@@ -451,9 +574,9 @@ final class PlayerViewModel: ObservableObject {
         isSubmittingCategoryBallot = true
         categoryBallotMessage = nil
         let code = gameCode
-        let session = categoryPollSession
+        let session = registrationID
         defer {
-            if categoryPollSession == session {
+            if registrationID == session {
                 isSubmittingCategoryBallot = false
                 requestCategoryPoll()
             }
@@ -466,7 +589,7 @@ final class PlayerViewModel: ObservableObject {
                     arguments: code, CategoryPollState.version, pollID.uuidString, optionID
                 )
             }
-            guard categoryPollSession == session else { return }
+            guard registrationID == session else { return }
             applyCategoryPoll(result.state)
             if categoryPoll?.id == pollID {
                 switch result.status {
@@ -481,7 +604,7 @@ final class PlayerViewModel: ObservableObject {
                 }
             }
         } catch {
-            guard categoryPollSession == session else { return }
+            guard registrationID == session else { return }
             isRecoveringCategoryBallot = true
             categoryBallotMessage = "Could not verify your vote. Checking with the server."
         }
@@ -521,7 +644,7 @@ final class PlayerViewModel: ObservableObject {
     }
 
     func submitFinalWager() async {
-        guard finalPhase == .wager, finalWager == nil else {
+        guard connectionState == .connected, let connection, finalPhase == .wager, !wagerRecorded else {
             return
         }
         guard
@@ -533,20 +656,23 @@ final class PlayerViewModel: ObservableObject {
         }
 
         do {
-            try await connection?.send(
+            try await connection.send(
                 method: "submitWager",
                 arguments: gameCode,
                 wager,
                 identityStore.playerID(for: gameCode)
             )
+            guard self.connection === connection else { return }
+            wagerRecorded = true
             finalWager = wager
         } catch {
+            guard self.connection === connection else { return }
             errorMessage = "The wager could not be submitted: \(error.localizedDescription)"
         }
     }
 
     func submitFinalResponse() async {
-        guard finalPhase == .response, !isFinalResponseSubmitted else {
+        guard connectionState == .connected, let connection, finalPhase == .response, !isFinalResponseSubmitted else {
             return
         }
         guard let finalClueShownAt else {
@@ -565,15 +691,17 @@ final class PlayerViewModel: ObservableObject {
             + Int(duration.components.attoseconds / 1_000_000_000_000_000))
 
         do {
-            try await connection?.send(
+            try await connection.send(
                 method: "submitAnswer",
                 arguments: gameCode,
                 trimmedResponse,
                 responseTime,
                 identityStore.playerID(for: gameCode)
             )
+            guard self.connection === connection else { return }
             isFinalResponseSubmitted = true
         } catch {
+            guard self.connection === connection else { return }
             errorMessage = "The response could not be submitted: \(error.localizedDescription)"
         }
     }
