@@ -1,0 +1,351 @@
+{
+  "rounds": [
+    {
+      "id": 0,
+      "categories": [
+        {
+          "title": "Add",
+          "airDate": "2026-01-01T00:00:00",
+          "comment": "",
+          "clues": [
+            {
+              "clue": "3 + 2",
+              "question": "5"
+            },
+            {
+              "clue": "5 + 3",
+              "question": "8"
+            },
+            {
+              "clue": "7 + 4",
+              "question": "11"
+            },
+            {
+              "clue": "9 + 5",
+              "question": "14"
+            },
+            {
+              "clue": "11 + 6",
+              "question": "17"
+            }
+          ]
+        },
+        {
+          "title": "Subtract",
+          "airDate": "2026-01-01T00:00:00",
+          "comment": "",
+          "clues": [
+            {
+              "clue": "5 − 2",
+              "question": "3"
+            },
+            {
+              "clue": "8 − 3",
+              "question": "5"
+            },
+            {
+              "clue": "11 − 4",
+              "question": "7"
+            },
+            {
+              "clue": "14 − 5",
+              "question": "9"
+            },
+            {
+              "clue": "17 − 6",
+              "question": "11"
+            }
+          ]
+        },
+        {
+          "title": "Multiply",
+          "airDate": "2026-01-01T00:00:00",
+          "comment": "",
+          "clues": [
+            {
+              "clue": "3 × 2",
+              "question": "6"
+            },
+            {
+              "clue": "5 × 3",
+              "question": "15"
+            },
+            {
+              "clue": "7 × 4",
+              "question": "28"
+            },
+            {
+              "clue": "9 × 5",
+              "question": "45"
+            },
+            {
+              "clue": "11 × 6",
+              "question": "66"
+            }
+          ]
+        },
+        {
+          "title": "Divide",
+          "airDate": "2026-01-01T00:00:00",
+          "comment": "",
+          "clues": [
+            {
+              "clue": "6 ÷ 2",
+              "question": "3"
+            },
+            {
+              "clue": "15 ÷ 3",
+              "question": "5"
+            },
+            {
+              "clue": "28 ÷ 4",
+              "question": "7"
+            },
+            {
+              "clue": "45 ÷ 5",
+              "question": "9"
+            },
+            {
+              "clue": "66 ÷ 6",
+              "question": "11"
+            }
+          ]
+        },
+        {
+          "title": "Double",
+          "airDate": "2026-01-01T00:00:00",
+          "comment": "",
+          "clues": [
+            {
+              "clue": "Double 3",
+              "question": "6"
+            },
+            {
+              "clue": "Double 5",
+              "question": "10"
+            },
+            {
+              "clue": "Double 7",
+              "question": "14"
+            },
+            {
+              "clue": "Double 9",
+              "question": "18"
+            },
+            {
+              "clue": "Double 11",
+              "question": "22"
+            }
+          ]
+        },
+        {
+          "title": "Half",
+          "airDate": "2026-01-01T00:00:00",
+          "comment": "",
+          "clues": [
+            {
+              "clue": "Half of 6",
+              "question": "3"
+            },
+            {
+              "clue": "Half of 10",
+              "question": "5"
+            },
+            {
+              "clue": "Half of 14",
+              "question": "7"
+            },
+            {
+              "clue": "Half of 18",
+              "question": "9"
+            },
+            {
+              "clue": "Half of 22",
+              "question": "11"
+            }
+          ]
+        }
+      ],
+      "name": "Jeffpardy"
+    },
+    {
+      "id": 1,
+      "categories": [
+        {
+          "title": "Add Again",
+          "airDate": "2026-01-01T00:00:00",
+          "comment": "",
+          "clues": [
+            {
+              "clue": "14 + 5",
+              "question": "19"
+            },
+            {
+              "clue": "16 + 6",
+              "question": "22"
+            },
+            {
+              "clue": "18 + 7",
+              "question": "25"
+            },
+            {
+              "clue": "20 + 8",
+              "question": "28"
+            },
+            {
+              "clue": "22 + 9",
+              "question": "31"
+            }
+          ]
+        },
+        {
+          "title": "Subtract Again",
+          "airDate": "2026-01-01T00:00:00",
+          "comment": "",
+          "clues": [
+            {
+              "clue": "19 − 5",
+              "question": "14"
+            },
+            {
+              "clue": "22 − 6",
+              "question": "16"
+            },
+            {
+              "clue": "25 − 7",
+              "question": "18"
+            },
+            {
+              "clue": "28 − 8",
+              "question": "20"
+            },
+            {
+              "clue": "31 − 9",
+              "question": "22"
+            }
+          ]
+        },
+        {
+          "title": "Multiply Again",
+          "airDate": "2026-01-01T00:00:00",
+          "comment": "",
+          "clues": [
+            {
+              "clue": "14 × 5",
+              "question": "70"
+            },
+            {
+              "clue": "16 × 6",
+              "question": "96"
+            },
+            {
+              "clue": "18 × 7",
+              "question": "126"
+            },
+            {
+              "clue": "20 × 8",
+              "question": "160"
+            },
+            {
+              "clue": "22 × 9",
+              "question": "198"
+            }
+          ]
+        },
+        {
+          "title": "Divide Again",
+          "airDate": "2026-01-01T00:00:00",
+          "comment": "",
+          "clues": [
+            {
+              "clue": "70 ÷ 5",
+              "question": "14"
+            },
+            {
+              "clue": "96 ÷ 6",
+              "question": "16"
+            },
+            {
+              "clue": "126 ÷ 7",
+              "question": "18"
+            },
+            {
+              "clue": "160 ÷ 8",
+              "question": "20"
+            },
+            {
+              "clue": "198 ÷ 9",
+              "question": "22"
+            }
+          ]
+        },
+        {
+          "title": "Double Again",
+          "airDate": "2026-01-01T00:00:00",
+          "comment": "",
+          "clues": [
+            {
+              "clue": "Double 14",
+              "question": "28"
+            },
+            {
+              "clue": "Double 16",
+              "question": "32"
+            },
+            {
+              "clue": "Double 18",
+              "question": "36"
+            },
+            {
+              "clue": "Double 20",
+              "question": "40"
+            },
+            {
+              "clue": "Double 22",
+              "question": "44"
+            }
+          ]
+        },
+        {
+          "title": "Half Again",
+          "airDate": "2026-01-01T00:00:00",
+          "comment": "",
+          "clues": [
+            {
+              "clue": "Half of 28",
+              "question": "14"
+            },
+            {
+              "clue": "Half of 32",
+              "question": "16"
+            },
+            {
+              "clue": "Half of 36",
+              "question": "18"
+            },
+            {
+              "clue": "Half of 40",
+              "question": "20"
+            },
+            {
+              "clue": "Half of 44",
+              "question": "22"
+            }
+          ]
+        }
+      ],
+      "name": "Super Jeffpardy"
+    }
+  ],
+  "finalJeffpardyCategory": {
+    "title": "Number Patterns",
+    "airDate": "2026-01-01T00:00:00",
+    "comment": "",
+    "clues": [
+      {
+        "clue": "What comes next if we keep doubling? 3, 6, 12, 24, …",
+        "question": "48"
+      }
+    ]
+  }
+}

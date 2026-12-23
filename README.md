@@ -57,3 +57,7 @@ Configure these repository values under **Settings → Secrets and variables →
 Submission fails unless **Beta App Review Information** (contact details, and a demo account if the app needs a login) is filled in once under the app's TestFlight tab. App Store release remains a separate manual submission.
 
 The API key requires App Manager access. The provisioning profile must be named `AppStore net.steinbok.Jeffpardy`. The workflows use a `testflight` environment, where optional deployment protection rules can be configured. Approval rules apply to both manual and 60-day freshness releases.
+
+## App Store preparation
+
+See the [1.1 submission packet](AppStore/README.md) for metadata, a synthetic review game, screenshot generation and release holds.

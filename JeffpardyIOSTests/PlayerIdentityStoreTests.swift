@@ -17,6 +17,20 @@ final class PlayerIdentityStoreTests: XCTestCase {
         super.tearDown()
     }
 
+    func testAppDeclaresLocalUserDefaultsAccess() throws {
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "PrivacyInfo", withExtension: "xcprivacy"))
+        let plist = try PropertyListSerialization.propertyList(
+            from: Data(contentsOf: url), options: [], format: nil
+        )
+        let manifest = try XCTUnwrap(plist as? [String: Any])
+        let entries = try XCTUnwrap(manifest["NSPrivacyAccessedAPITypes"] as? [[String: Any]])
+        let entry = try XCTUnwrap(entries.first {
+            $0["NSPrivacyAccessedAPIType"] as? String == "NSPrivacyAccessedAPICategoryUserDefaults"
+        })
+        let reasons = try XCTUnwrap(entry["NSPrivacyAccessedAPITypeReasons"] as? [String])
+        XCTAssertTrue(reasons.contains("CA92.1"))
+    }
+
     func testPlayerID_IsStableAndGameCodeIsCaseInsensitive() {
         let store = PlayerIdentityStore(defaults: defaults)
 

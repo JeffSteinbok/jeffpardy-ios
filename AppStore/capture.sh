@@ -25,6 +25,7 @@ def replace(file, old, new):
 
 replace("App/RootView", "destination = AppDestination.chooser", """destination: AppDestination = ProcessInfo.processInfo.arguments.contains("player") ? .player : .hostScanner""")
 replace("Player/PlayerView", "nearbyBrowser.start()", "// Offline fixture")
+replace("Player/PlayerView", "await viewModel.resumeConnection()", "return")
 replace("Player/PlayerViewModel", "name = identityStore.lastPlayerName", """
         gameCode = "DEMO42"
         connectionState = .connected
@@ -57,7 +58,16 @@ app="$work/build/Build/Products/Debug-iphonesimulator/JeffpardyIOS.app"
 plutil -lint "$app/PrivacyInfo.xcprivacy"
 runtime="com.apple.CoreSimulator.SimRuntime.iOS-$(xcrun --sdk iphonesimulator --show-sdk-version | tr . -)"
 for model in iPhone-17 iPhone-17-Pro-Max iPad-Pro-13-inch-M4; do
-    type=$(xcrun simctl list devicetypes | grep -o "com.apple.CoreSimulator.SimDeviceType.$model[^)]*" | head -1)
+    type="com.apple.CoreSimulator.SimDeviceType.$model"
+    case "$model" in
+        iPhone-17) size=1206x2622 ;;
+        iPhone-17-Pro-Max) size=1320x2868 ;;
+        iPad-*)
+            size=2064x2752
+            # Some runtimes distinguish iPads with different RAM capacities.
+            type=$(xcrun simctl list devicetypes | grep -o "${type}[^)]*" | head -1)
+            ;;
+    esac
     device=$(xcrun simctl create "Store-$model" "$type" "$runtime")
     xcrun simctl bootstatus "$device" -b
     xcrun simctl install "$device" "$app"
@@ -65,7 +75,14 @@ for model in iPhone-17 iPhone-17-Pro-Max iPad-Pro-13-inch-M4; do
     for screen in player board clue; do
         xcrun simctl launch --terminate-running-process "$device" net.steinbok.Jeffpardy "$screen"
         sleep 7
-        xcrun simctl io "$device" screenshot "$out/$model-$screen.png"
+        file="$work/$model-$screen.png"
+        xcrun simctl io "$device" screenshot "$file"
+        actual=$(sips -g pixelWidth -g pixelHeight "$file" | awk '/pixelWidth:/{w=$2} /pixelHeight:/{print w "x" $2}')
+        if [[ "$actual" != "$size" ]]; then
+            echo "$model produced $actual, expected $size" >&2
+            exit 1
+        fi
+        cp "$file" "$out/"
     done
     xcrun simctl delete "$device"
     device=
