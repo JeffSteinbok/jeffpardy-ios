@@ -1,5 +1,10 @@
 import Foundation
 
+struct SavedPlayer: Decodable, Identifiable, Equatable {
+    let id: UUID
+    let name: String
+}
+
 struct Player: Codable, Equatable {
     let team: String
     let name: String
@@ -90,15 +95,27 @@ struct CategoryPoll: Decodable, Identifiable {
     struct Option: Decodable, Identifiable {
         let id: String
         let title: String
+        let titles: [String]?
     }
 
     let id: UUID
     let status: Status
     let remainingMilliseconds: Int
+    let winnerSlots: Int?
     let options: [Option]
     let canVote: Bool
     let acceptedOptionId: String?
     let winnerIds: [String]?
+
+    // v1 also serves category-only polls. Their title may itself contain bullets.
+    var isBoardVote: Bool {
+        winnerSlots == 1 && options.count == 2 && options.allSatisfy { $0.titles?.count == 6 }
+    }
+
+    func label(for optionID: String) -> String? {
+        guard let index = options.firstIndex(where: { $0.id == optionID }) else { return nil }
+        return isBoardVote ? "Board \(index + 1)" : options[index].title
+    }
 
     func title(for optionID: String) -> String? {
         options.first { $0.id == optionID }?.title

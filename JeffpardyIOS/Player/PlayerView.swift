@@ -157,7 +157,7 @@ struct PlayerView: View {
                         selectGame(viewModel.gameCode)
                     }
                 } label: {
-                    if viewModel.connectionState == .connecting {
+                    if viewModel.connectionState == .connecting || viewModel.isJoining {
                         ProgressView()
                             .tint(.white)
                             .frame(maxWidth: .infinity)
@@ -276,16 +276,41 @@ struct PlayerView: View {
                     }
                 }
 
-                TextField(
-                    "",
-                    text: $viewModel.name,
-                    prompt: Text("Player name").foregroundStyle(.white.opacity(0.55))
-                )
-                .textInputAutocapitalization(.words)
-                .textFieldStyle(JeffpardyTextFieldStyle())
+                if viewModel.isLoadingPlayers {
+                    ProgressView("Checking for saved players…").tint(.white)
+                } else if !viewModel.savedPlayers.isEmpty {
+                    Menu {
+                        Button("Enter a name") { viewModel.selectedPlayer = nil }
+                        ForEach(viewModel.savedPlayers) { player in
+                            Button(player.name) { viewModel.selectedPlayer = player }
+                        }
+                    } label: {
+                        Label(viewModel.selectedPlayer?.name ?? "Choose a saved player", systemImage: "person.crop.circle")
+                            .font(.headline)
+                            .foregroundStyle(JeffpardyTheme.gold)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    }
+                    .accessibilityHint("Choose a saved player or enter a name.")
+                }
+
+                if viewModel.selectedPlayer == nil {
+                    TextField(
+                        "",
+                        text: $viewModel.name,
+                        prompt: Text("Player name").foregroundStyle(.white.opacity(0.55))
+                    )
+                    .textInputAutocapitalization(.words)
+                    .textFieldStyle(JeffpardyTextFieldStyle())
+                }
             }
         }
         .frame(maxWidth: 440)
+        .disabled(viewModel.isJoining)
+        .task(id: viewModel.connectionState) {
+            if viewModel.connectionState == .connected && viewModel.savedPlayers.isEmpty {
+                await viewModel.loadSavedPlayers()
+            }
+        }
     }
 
     private func labeledDivider(_ label: String) -> some View {
@@ -653,7 +678,7 @@ struct PlayerView: View {
                     }
                 }
                 .id(poll.id)
-                .frame(maxWidth: 520)
+                .frame(maxWidth: poll.isBoardVote ? 800 : 520)
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
@@ -830,6 +855,8 @@ private struct CategoryBallotView: View {
     let submit: (String) -> Void
 
     @State private var selection: String?
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 0.25)) { _ in
@@ -838,80 +865,115 @@ private struct CategoryBallotView: View {
             let remaining = now.duration(to: deadline).components
             let seconds = remaining.seconds + (remaining.attoseconds > 0 ? 1 : 0)
 
-            JeffpardyCard {
-                VStack(alignment: .leading, spacing: 14) {
-                    Text("Category vote")
-                        .font(.title2.weight(.black))
-                        .accessibilityAddTraits(.isHeader)
+            VStack(spacing: 12) {
+                Text(poll.isBoardVote ? "SUPER BOARD VOTE" : "CATEGORY VOTE")
+                    .font(.title2.weight(.black))
+                    .tracking(1.5)
+                    .multilineTextAlignment(.center)
+                    .accessibilityAddTraits(.isHeader)
 
-                    if let winners = poll.winnerIds, poll.status == .confirmed {
-                        Text("Winning categories")
-                            .font(.headline)
-                        ForEach(winners, id: \.self) { winner in
-                            Text(poll.title(for: winner) ?? winner)
-                                .font(.headline)
-                                .foregroundStyle(JeffpardyTheme.gold)
+                if poll.status == .confirmed, let winners = poll.winnerIds {
+                    Label(poll.isBoardVote ? "Winning board" : "Winning categories", systemImage: "trophy.fill")
+                        .font(.headline)
+                        .foregroundStyle(JeffpardyTheme.gold)
+                    ForEach(winners, id: \.self) { id in
+                        if let option = poll.options.first(where: { $0.id == id }) {
+                            optionCard(option, selectable: false)
                         }
-                    } else if isOpen {
-                        Label("Voting closes in \(seconds)s", systemImage: "timer")
-                            .monospacedDigit()
-                    } else {
-                        Text("Voting closed. Waiting for the host to confirm the winners.")
                     }
-
-                    if let receipt = poll.acceptedOptionId {
-                        Label("Vote accepted for \(poll.title(for: receipt) ?? receipt).",
-                              systemImage: "checkmark.circle.fill")
-                            .foregroundStyle(.green)
-                    } else if poll.canSubmit(at: now, deadline: deadline) {
-                        ballot
-                    } else if isOpen {
-                        Text("Rejoin the game to vote.")
-                    }
-
-                    if isSubmitting {
-                        ProgressView("Submitting vote…")
-                            .tint(.white)
-                    }
-
-                    if let message {
-                        Text(message)
-                            .font(.subheadline)
-                    }
+                } else if isOpen {
+                    Label("Voting closes in \(seconds)s", systemImage: "timer")
+                        .monospacedDigit()
+                        .foregroundStyle(JeffpardyTheme.gold)
+                        .accessibilityLabel("\(seconds) seconds left to vote")
+                } else {
+                    Text(poll.isBoardVote ? "Waiting for the host to confirm the board."
+                                          : "Waiting for the host to confirm the winners.")
+                        .multilineTextAlignment(.center)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+
+                if let receipt = poll.acceptedOptionId {
+                    Label("Vote accepted for \(poll.label(for: receipt) ?? receipt)", systemImage: "checkmark.circle.fill")
+                        .font(.headline)
+                        .foregroundStyle(.green)
+                    if poll.isBoardVote, poll.status != .confirmed,
+                       let option = poll.options.first(where: { $0.id == receipt }) {
+                        optionCard(option, selectable: false)
+                    }
+                } else if isRecovering || isSubmitting || !isConnected {
+                    ProgressView(!isConnected ? "Reconnecting…" : isSubmitting ? "Submitting vote…" : "Checking vote…")
+                        .tint(.white)
+                } else if poll.canSubmit(at: now, deadline: deadline) {
+                    ballot
+                } else if isOpen {
+                    Text("Rejoin the game to vote.")
+                }
+
+                if let message, !isRecovering {
+                    Text(message).font(.subheadline)
+                }
             }
         }
     }
 
     private var ballot: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Choose one category")
-                .font(.headline)
-
-            ForEach(poll.options) { option in
-                Button {
-                    selection = option.id
-                } label: {
-                    Label(option.title, systemImage: selection == option.id ? "largecircle.fill.circle" : "circle")
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(12)
-                        .background(.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 10))
+        let sideBySide = poll.isBoardVote && sizeClass == .regular && !typeSize.isAccessibilitySize
+        let layout = sideBySide ? AnyLayout(HStackLayout(alignment: .top, spacing: 14))
+                                : AnyLayout(VStackLayout(spacing: 10))
+        return VStack(spacing: 12) {
+            layout {
+                ForEach(poll.options) { option in
+                    Button {
+                        selection = option.id
+                    } label: {
+                        optionCard(option, selectable: true)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selection == option.id ? .isSelected : [])
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(selection == option.id ? .isSelected : [])
             }
 
             Button("Submit Vote") {
-                if let selection {
-                    submit(selection)
-                }
+                if let selection { submit(selection) }
             }
             .buttonStyle(JeffpardyPrimaryButtonStyle())
             .disabled(selection == nil)
             .opacity(selection == nil ? 0.5 : 1)
         }
-        .disabled(!isConnected || isSubmitting || isRecovering)
+    }
+
+    private func optionCard(_ option: CategoryPoll.Option, selectable: Bool) -> some View {
+        let selected = selectable && selection == option.id
+        let shape = RoundedRectangle(cornerRadius: 14)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(poll.label(for: option.id) ?? option.title)
+                    .font(.headline.weight(.black))
+                    .foregroundStyle(JeffpardyTheme.gold)
+                Spacer(minLength: 4)
+                if selectable {
+                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(selected ? JeffpardyTheme.gold : .white.opacity(0.65))
+                        .accessibilityHidden(true)
+                }
+            }
+            if poll.isBoardVote, let titles = option.titles {
+                Divider().overlay(.white.opacity(0.2))
+                ForEach(titles.indices, id: \.self) { index in
+                    Text(titles[index])
+                        .font(.subheadline.weight(.bold))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .multilineTextAlignment(.leading)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .background(selected ? JeffpardyTheme.boardLight : .black.opacity(0.32), in: shape)
+        .overlay(shape.stroke(JeffpardyTheme.gold.opacity(selected ? 1 : 0.38), lineWidth: selected ? 2 : 1))
+        .contentShape(shape)
+        .accessibilityElement(children: .combine)
     }
 }
 

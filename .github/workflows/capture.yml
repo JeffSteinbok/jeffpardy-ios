@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        model: [iPad-Pro-13-inch-M4, iPhone-17-Pro-Max]
+        model: [iPhone-17, iPad-Pro-13-inch-M4, iPhone-17-Pro-Max]
     steps:
       - uses: actions/checkout@v7
         with:

@@ -12,8 +12,11 @@ struct PlayerIdentityStore {
         self.defaults = defaults
     }
 
-    func playerID(for gameCode: String) -> String {
-        let key = "jeffpardy.playerId.\(gameCode.uppercased())"
+    func playerID(for gameCode: String, rosterID: UUID? = nil) -> String {
+        // The server associates a roster entry with a player ID for the life of the game.
+        // Keep the guest key unchanged and isolate different players sharing this device.
+        let suffix = rosterID.map { "." + $0.uuidString } ?? ""
+        let key = "jeffpardy.playerId.\(gameCode.uppercased())\(suffix)"
         if let existingID = defaults.string(forKey: key) {
             return existingID
         }

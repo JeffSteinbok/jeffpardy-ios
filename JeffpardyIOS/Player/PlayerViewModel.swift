@@ -7,6 +7,9 @@ final class PlayerViewModel: ObservableObject {
     @Published var gameCode = ""
     @Published var team = ""
     @Published var name = ""
+    @Published var selectedPlayer: SavedPlayer?
+    @Published private(set) var savedPlayers: [SavedPlayer] = []
+    @Published private(set) var isLoadingPlayers = false
     @Published private(set) var connectionState = PlayerConnectionState.disconnected
     @Published private(set) var buzzerState = BuzzerState.inactive
     @Published private(set) var isJoined = false
@@ -27,7 +30,7 @@ final class PlayerViewModel: ObservableObject {
     @Published private(set) var isSubmittingCategoryBallot = false
     @Published private(set) var isRecoveringCategoryBallot = false
     @Published private(set) var categoryBallotMessage: String?
-    @Published private var isJoining = false
+    @Published private(set) var isJoining = false
 
     private let hubURL: URL
     private let identityStore: PlayerIdentityStore
@@ -51,10 +54,35 @@ final class PlayerViewModel: ObservableObject {
         team = identityStore.lastTeamName
     }
 
+    private var playerID: String {
+        identityStore.playerID(for: gameCode, rosterID: selectedPlayer?.id)
+    }
+
+    // An unregistered room or an older server may have no roster endpoint.
+    // Manual joining stays available even if this optional lookup fails.
+    func loadSavedPlayers() async {
+        let code = gameCode
+        guard code.count == 6 else { return }
+        isLoadingPlayers = true
+        defer {
+            if !Task.isCancelled && gameCode == code { isLoadingPlayers = false }
+        }
+        let request = URLRequest(
+            url: AppConfiguration.rosterURL(gameCode: code),
+            cachePolicy: .reloadIgnoringLocalCacheData,
+            timeoutInterval: 6
+        )
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              let players = try? JSONDecoder().decode([SavedPlayer].self, from: data),
+              !Task.isCancelled, gameCode == code, !isJoined else { return }
+        savedPlayers = players
+    }
+
     var canJoin: Bool {
         gameCode.count == 6
             && !team.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && (selectedPlayer != nil || !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             && connectionState == .connected
             && !isJoining
     }
@@ -112,10 +140,11 @@ final class PlayerViewModel: ObservableObject {
         do {
             try await registerPlayer(on: connection)
             guard self.connection === connection else { return }
-            identityStore.savePlayer(
-                name: name.trimmingCharacters(in: .whitespacesAndNewlines),
-                team: team.trimmingCharacters(in: .whitespacesAndNewlines)
-            )
+            team = team.trimmingCharacters(in: .whitespacesAndNewlines)
+            name = selectedPlayer?.name ?? name.trimmingCharacters(in: .whitespacesAndNewlines)
+            if selectedPlayer == nil {
+                identityStore.savePlayer(name: name, team: team)
+            }
             isJoined = true
             requestCategoryPoll()
         } catch {
@@ -182,7 +211,7 @@ final class PlayerViewModel: ObservableObject {
                 arguments: gameCode,
                 reactionTime,
                 handicap,
-                identityStore.playerID(for: gameCode)
+                playerID
             )
         } catch {
             buzzerState = .ready
@@ -201,6 +230,10 @@ final class PlayerViewModel: ObservableObject {
         connectionState = .disconnected
         buzzerState = .inactive
         buzzerActivatedAt = nil
+        if selectedPlayer != nil { name = identityStore.lastPlayerName }
+        selectedPlayer = nil
+        savedPlayers = []
+        isLoadingPlayers = false
         teams = [:]
         scores = [:]
         isGameOver = false
@@ -475,7 +508,7 @@ final class PlayerViewModel: ObservableObject {
                 case "notEligible":
                     categoryBallotMessage = "Rejoin the game to vote."
                 case "invalidOption":
-                    categoryBallotMessage = "Choose a category from the current ballot."
+                    categoryBallotMessage = "Choose an option from the current ballot."
                 default:
                     categoryBallotMessage = "The server could not accept your vote."
                 }
@@ -537,7 +570,7 @@ final class PlayerViewModel: ObservableObject {
                 method: "submitWager",
                 arguments: gameCode,
                 wager,
-                identityStore.playerID(for: gameCode)
+                playerID
             )
             finalWager = wager
         } catch {
@@ -570,7 +603,7 @@ final class PlayerViewModel: ObservableObject {
                 arguments: gameCode,
                 trimmedResponse,
                 responseTime,
-                identityStore.playerID(for: gameCode)
+                playerID
             )
             isFinalResponseSubmitted = true
         } catch {
@@ -596,9 +629,14 @@ final class PlayerViewModel: ObservableObject {
         let code = gameCode.uppercased()
         let team = team.trimmingCharacters(in: .whitespacesAndNewlines)
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let playerID = identityStore.playerID(for: gameCode)
+        let playerID = self.playerID
+        let rosterID = selectedPlayer?.id.uuidString
         let _: Void = try await Self.withHubTimeout {
-            try await connection.invoke(method: "connectPlayer", arguments: code, team, name, playerID)
+            if let rosterID {
+                try await connection.invoke(method: "connectRosterPlayer", arguments: code, team, rosterID, playerID)
+            } else {
+                try await connection.invoke(method: "connectPlayer", arguments: code, team, name, playerID)
+            }
         }
     }
 

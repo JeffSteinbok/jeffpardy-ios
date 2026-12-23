@@ -23,10 +23,11 @@ def replace(file, old, new):
     assert s.count(old) == 1, old
     path.write_text(s.replace(old, new))
 
-replace("App/RootView", "destination = AppDestination.chooser", """destination: AppDestination = ProcessInfo.processInfo.arguments.contains("player") ? .player : .hostScanner""")
+replace("App/RootView", "destination = AppDestination.chooser", """destination: AppDestination = ProcessInfo.processInfo.arguments.contains("host") ? .hostScanner : .player""")
 replace("Player/PlayerView", "nearbyBrowser.start()", "// Offline fixture")
 replace("Player/PlayerView", "await viewModel.resumeConnection()", "return")
-replace("Player/PlayerViewModel", "name = identityStore.lastPlayerName", """
+replace("Player/PlayerViewModel", "name = identityStore.lastPlayerName\n        team = identityStore.lastTeamName", """
+        team = "Orbit"
         gameCode = "DEMO42"
         connectionState = .connected
         isJoined = true
@@ -35,8 +36,27 @@ replace("Player/PlayerViewModel", "name = identityStore.lastPlayerName", """
         scores = ["Orbit": 1200, "Nova": 800, "Lunar": 600]
         for (team, alias) in [("Orbit", "Comet"), ("Nova", "Vega"), ("Lunar", "Eclipse")] {
             teams[team] = Team(name: team, players: [Player(team: team, name: alias, connectionId: "")])
+        }
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("vote") || args.contains("winner") {
+            let confirmed = args.contains("winner")
+            let options = [
+                CategoryPoll.Option(id: "0", title: "Sky", titles: [
+                    "Night Sky", "Over the Rainbow", "Beyond the Asteroid Belt",
+                    "Tiny Tools", "Wild Wings", "Under Ice"
+                ]),
+                CategoryPoll.Option(id: "1", title: "Sea", titles: [
+                    "Ocean Currents", "The Long Way Around the World in Eighty Days",
+                    "Tide Pools", "City Lights", "At the Helm", "Reef Life"
+                ])
+            ]
+            categoryPoll = CategoryPoll(
+                id: UUID(), status: confirmed ? .confirmed : .open, remainingMilliseconds: 20000,
+                winnerSlots: 1, options: options, canVote: true, acceptedOptionId: confirmed ? "1" : nil,
+                winnerIds: confirmed ? ["1"] : nil
+            )
+            categoryPollDeadline = .now.advanced(by: .seconds(20))
         }""")
-replace("Player/PlayerViewModel", "team = identityStore.lastTeamName", "team = \"Orbit\"")
 replace("HostSecondary/HostSecondaryView", "var gameCode = \"\"", "var gameCode = \"DEMO42\"")
 replace("HostSecondary/HostSecondaryViewModel", "self.hubURL = hubURL", """
         self.hubURL = hubURL
@@ -74,8 +94,10 @@ for model in "$@"; do
     xcrun simctl bootstatus "$device" -b
     xcrun simctl install "$device" "$app"
     xcrun simctl status_bar "$device" override --time 9:41 --batteryState charged --batteryLevel 100
-    for screen in player board clue; do
-        xcrun simctl launch --terminate-running-process "$device" net.steinbok.Jeffpardy "$screen"
+    for screen in vote winner player board clue; do
+        role=player
+        if [[ $screen == board || $screen == clue ]]; then role=host; fi
+        xcrun simctl launch --terminate-running-process "$device" net.steinbok.Jeffpardy "$role" "$screen"
         sleep 7
         file="$work/$model-$screen.png"
         xcrun simctl io "$device" screenshot "$file"
@@ -84,7 +106,7 @@ for model in "$@"; do
             echo "$model produced $actual, expected $size" >&2
             exit 1
         fi
-        sips -s format jpeg -s formatOptions best "$file" --out "$out/$model-$screen.jpg"
+        sips -s format jpeg -s formatOptions 95 "$file" --out "$out/$model-$screen.jpg"
     done
     xcrun simctl delete "$device"
     device=

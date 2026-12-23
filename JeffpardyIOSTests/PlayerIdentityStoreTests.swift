@@ -40,6 +40,17 @@ final class PlayerIdentityStoreTests: XCTestCase {
         XCTAssertEqual(firstID, secondID)
     }
 
+    func testSavedPlayerReclaimsSameSlotWithoutOverwritingGuestOrAnotherPlayer() {
+        let store = PlayerIdentityStore(defaults: defaults)
+        let rosterID = UUID()
+        let guest = store.playerID(for: "DEMO42")
+        let saved = store.playerID(for: "DEMO42", rosterID: rosterID)
+        XCTAssertNotEqual(saved, guest)
+        XCTAssertNotEqual(saved, store.playerID(for: "DEMO42", rosterID: UUID()))
+        XCTAssertEqual(saved, PlayerIdentityStore(defaults: defaults).playerID(for: "demo42", rosterID: rosterID))
+        XCTAssertEqual(guest, store.playerID(for: "demo42"))
+    }
+
     func testPlayerID_IsDifferentForEachGame() {
         let store = PlayerIdentityStore(defaults: defaults)
 
