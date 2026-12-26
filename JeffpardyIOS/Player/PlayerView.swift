@@ -1026,7 +1026,7 @@ private struct CategoryBallotView: View {
             let seconds = remaining.seconds + (remaining.attoseconds > 0 ? 1 : 0)
 
             VStack(spacing: tablet && spacious ? 26 : 12) {
-                Text(poll.isBoardVote ? "SUPER BOARD VOTE" : "CATEGORY VOTE")
+                Text(poll.isBoardVote ? "CHOOSE A SUPER JEFFPARDY BOARD" : "CATEGORY VOTE")
                     .font((tablet ? Font.largeTitle : .title2).weight(.black))
                     .tracking(1.5)
                     .multilineTextAlignment(.center)
