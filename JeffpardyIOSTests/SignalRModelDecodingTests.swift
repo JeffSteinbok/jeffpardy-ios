@@ -180,6 +180,24 @@ final class SignalRModelDecodingTests: XCTestCase {
 
 @MainActor
 final class HostRevealTests: XCTestCase {
+    func testInlineFormattingAndEntitiesAreReadableWithoutWebRendering() {
+        let content = HostClue(
+            clue: "2 < 3 &amp; <i>café</i><br>R&D",
+            question: "<a href='https://example.invalid'>A &#x26; <b>B</b></a> &mdash; &#233; 🐈"
+        ).plainText
+        XCTAssertEqual(content.clue, "2 < 3 & café\nR&D")
+        XCTAssertEqual(content.question, "A & B — é 🐈")
+    }
+
+    func testHostTextIgnoresNonDisplayElementsAndDecodesOnce() {
+        let content = HostClue(
+            clue: "Read &lt;b&gt;literally&lt;/b&gt;",
+            question: "<style>b{color:red}</style><b>Yes</b><script>hidden</script> &amp;lt;"
+        ).plainText
+        XCTAssertEqual(content.clue, "Read <b>literally</b>")
+        XCTAssertEqual(content.question, "Yes &lt;")
+    }
+
     func testPrivateRevealsIncludePlainTextBeforeActivationAndWithoutBuzzing() async {
         // Use the real SignalR parser without opening a socket. One WebSocket
         // frame may carry multiple record-separated invocations.
