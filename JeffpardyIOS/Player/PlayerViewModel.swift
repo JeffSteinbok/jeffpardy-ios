@@ -5,11 +5,18 @@ import SignalRClient
 @MainActor
 final class PlayerViewModel: ObservableObject {
     @Published var gameCode = ""
-    @Published var team = ""
-    @Published var name = ""
-    @Published var selectedPlayer: SavedPlayer?
-    @Published private(set) var savedPlayers: [SavedPlayer] = []
-    @Published private(set) var isLoadingPlayers = false
+    var team: String {
+        get { draft.team }
+        set { draft.team = newValue }
+    }
+    @Published var draft = JoinDraft()
+    private var lobbySession = UUID()
+    private var rosterRequest = UUID()
+    private var userListVersion = 0
+
+    var name: String { draft.selectedPlayer?.name ?? draft.guestName }
+    private var selectedPlayer: SavedPlayer? { draft.selectedPlayer }
+
     @Published private(set) var connectionState = PlayerConnectionState.disconnected
     @Published private(set) var buzzerState = BuzzerState.inactive
     @Published private(set) var isJoined = false
@@ -50,8 +57,6 @@ final class PlayerViewModel: ObservableObject {
     ) {
         self.hubURL = hubURL
         self.identityStore = identityStore
-        name = identityStore.lastPlayerName
-        team = identityStore.lastTeamName
     }
 
     private var playerID: String {
@@ -62,27 +67,31 @@ final class PlayerViewModel: ObservableObject {
     // Manual joining stays available even if this optional lookup fails.
     func loadSavedPlayers() async {
         let code = gameCode
-        guard code.count == 6 else { return }
-        isLoadingPlayers = true
-        defer {
-            if !Task.isCancelled && gameCode == code { isLoadingPlayers = false }
-        }
+        guard code.count == 6, !isJoined else { return }
+        let token = UUID()
+        rosterRequest = token
+        draft.startLoading()
         let request = URLRequest(
             url: AppConfiguration.rosterURL(gameCode: code),
             cachePolicy: .reloadIgnoringLocalCacheData,
             timeoutInterval: 6
         )
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
-              (response as? HTTPURLResponse)?.statusCode == 200,
+        let result = try? await URLSession.shared.data(for: request)
+        guard rosterRequest == token, !Task.isCancelled, gameCode == code, !isJoined else { return }
+        guard let (data, response) = result,
+              let http = response as? HTTPURLResponse, http.statusCode == 200,
               let players = try? JSONDecoder().decode([SavedPlayer].self, from: data),
-              !Task.isCancelled, gameCode == code, !isJoined else { return }
-        savedPlayers = players
+              let roster = LobbyRoster(players: players, roomHeader: http.value(forHTTPHeaderField: "X-Jeffpardy-Room-Id")) else {
+            draft.finishLoading(nil)
+            return
+        }
+        draft.finishLoading(roster.players, roomID: roster.roomID)
     }
 
     var canJoin: Bool {
         gameCode.count == 6
             && !team.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && (selectedPlayer != nil || !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            && draft.identity != nil
             && connectionState == .connected
             && !isJoining
     }
@@ -105,8 +114,12 @@ final class PlayerViewModel: ObservableObject {
             return
         }
 
-        await disconnect()
+        let lobby = UUID()
+        lobbySession = lobby
+        await resetConnection()
+        guard lobbySession == lobby else { return }
         self.gameCode = normalizedCode
+        draft = JoinDraft(previous: identityStore.lastJoin)
         connectionState = .connecting
         errorMessage = nil
 
@@ -116,9 +129,12 @@ final class PlayerViewModel: ObservableObject {
 
         do {
             try await newConnection.start()
-            connectionState = .connected
+            guard connection === newConnection else { return }
             try await registerPlayerLobby(on: newConnection)
+            guard connection === newConnection else { return }
+            connectionState = .connected
         } catch {
+            guard connection === newConnection else { return }
             connectionState = .disconnected
             errorMessage = "Unable to find that game: \(error.localizedDescription)"
             connection = nil
@@ -126,8 +142,8 @@ final class PlayerViewModel: ObservableObject {
     }
 
     func join() async {
-        guard !isJoining else { return }
-        guard canJoin else {
+        guard !isJoining, !isJoined else { return }
+        guard canJoin, let identity = draft.identity else {
             errorMessage = "Enter a 6-character game code, team, and player name."
             return
         }
@@ -137,19 +153,25 @@ final class PlayerViewModel: ObservableObject {
         isJoining = true
         defer { isJoining = false }
 
+        let version = userListVersion
         do {
             try await registerPlayer(on: connection)
             guard self.connection === connection else { return }
-            team = team.trimmingCharacters(in: .whitespacesAndNewlines)
-            name = selectedPlayer?.name ?? name.trimmingCharacters(in: .whitespacesAndNewlines)
-            if selectedPlayer == nil {
-                identityStore.savePlayer(name: name, team: team)
+            // Unknown codes can complete a guest RPC without registering anyone.
+            // The server broadcasts updateUsers before completing a successful join.
+            guard version != userListVersion else {
+                errorMessage = "Could not confirm your join. Check the game code and try again."
+                return
             }
+            team = team.trimmingCharacters(in: .whitespacesAndNewlines)
+            if case .guest(let guestName) = identity { draft.guestName = guestName }
+            identityStore.saveJoin(roomID: draft.roomID, team: team, identity: identity)
             isJoined = true
             requestCategoryPoll()
         } catch {
             guard self.connection === connection else { return }
             errorMessage = "Unable to join the game: \(error.localizedDescription)"
+            if case .saved = identity { await loadSavedPlayers() }
         }
     }
 
@@ -220,6 +242,11 @@ final class PlayerViewModel: ObservableObject {
     }
 
     func disconnect() async {
+        lobbySession = UUID()
+        await resetConnection()
+    }
+
+    private func resetConnection() async {
         earlyBuzzUnlockTask?.cancel()
         earlyBuzzUnlockTask = nil
         let previousConnection = connection
@@ -230,10 +257,8 @@ final class PlayerViewModel: ObservableObject {
         connectionState = .disconnected
         buzzerState = .inactive
         buzzerActivatedAt = nil
-        if selectedPlayer != nil { name = identityStore.lastPlayerName }
-        selectedPlayer = nil
-        savedPlayers = []
-        isLoadingPlayers = false
+        rosterRequest = UUID()
+        draft = JoinDraft()
         teams = [:]
         scores = [:]
         isGameOver = false
@@ -248,9 +273,11 @@ final class PlayerViewModel: ObservableObject {
     }
 
     private func registerHandlers(on connection: HubConnection) async {
-        await connection.on("updateUsers") { [weak self] (teams: [String: Team]) in
+        await connection.on("updateUsers") { [weak self, weak connection] (teams: [String: Team]) in
             await MainActor.run {
-                self?.teams = teams
+                guard let self, let connection, self.connection === connection else { return }
+                self.userListVersion += 1
+                self.teams = teams
             }
         }
 

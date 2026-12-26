@@ -130,3 +130,93 @@ struct CategoryBallotResult: Decodable {
     let status: String
     let state: CategoryPollState
 }
+
+struct JoinDraft {
+    enum Mode { case guest, saved }
+    enum RosterState { case loading, ready, unavailable }
+
+    var mode: Mode = .guest { didSet { modeChosen = true } }
+    var guestName = "" { didSet { modeChosen = true } }
+    var team = ""
+    var savedID: UUID?
+    private(set) var players: [SavedPlayer] = []
+    private(set) var rosterState: RosterState = .loading
+    private(set) var roomID: UUID?
+    private var previous: PlayerIdentityStore.LastJoin?
+    private var modeChosen = false
+
+    init(previous: PlayerIdentityStore.LastJoin? = nil) {
+        self.previous = previous
+    }
+
+    var selectedPlayer: SavedPlayer? {
+        guard mode == .saved, rosterState == .ready else { return nil }
+        return players.first { $0.id == savedID }
+    }
+
+    var identity: PlayerIdentityStore.LastJoin.Identity? {
+        switch mode {
+        case .guest:
+            let name = guestName.trimmingCharacters(in: .whitespacesAndNewlines)
+            return name.isEmpty ? nil : .guest(name)
+        case .saved:
+            return selectedPlayer.map { .saved($0.id) }
+        }
+    }
+
+    mutating func startLoading() {
+        rosterState = .loading
+    }
+
+    mutating func finishLoading(_ roster: [SavedPlayer]?, roomID: UUID? = nil) {
+        if self.roomID != roomID, self.roomID != nil || savedID != nil {
+            // A reconnected lobby lost or changed its scope.
+            self = JoinDraft()
+        }
+        self.roomID = roomID
+        players = roster ?? []
+        rosterState = roster == nil ? .unavailable : .ready
+        guard roster != nil, let previous else { return }
+        self.previous = nil
+        guard previous.roomID == roomID else { return }
+
+        switch previous.identity {
+        case .guest(let name):
+            guard roomID != nil, !modeChosen else { return }
+            guestName = name
+        case .saved(let id):
+            // Legacy lobbies share one persistent roster. Require the exact
+            // UUID on this fresh response, even if the game code is unchanged.
+            guard players.contains(where: { $0.id == id }) else {
+                if roomID != nil, !modeChosen {
+                    mode = .saved
+                    savedID = id  // Show the missing-player notice, never a valid selection.
+                }
+                return
+            }
+            savedID = id
+            guard !modeChosen else { return }
+            mode = .saved
+        }
+        if roomID != nil, team.isEmpty { team = previous.team }
+    }
+}
+
+struct LobbyRoster {
+    let players: [SavedPlayer]
+    let roomID: UUID?
+
+    init?(players: [SavedPlayer], roomHeader: String?) {
+        let emptyID = UUID(uuidString: "00000000-0000-0000-0000-000000000000")!
+        guard Set(players.map(\.id)).count == players.count,
+              players.allSatisfy({ $0.id != emptyID && !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
+        else { return nil }
+        self.players = players
+        if let roomHeader {
+            guard let id = UUID(uuidString: roomHeader), id != emptyID else { return nil }
+            roomID = id
+        } else {
+            roomID = nil
+        }
+    }
+}

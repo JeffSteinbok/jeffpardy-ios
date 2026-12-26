@@ -1,11 +1,20 @@
 import Foundation
 
 struct PlayerIdentityStore {
-    private enum Key {
-        static let playerName = "jeffpardy.lastPlayerName"
-        static let teamName = "jeffpardy.lastTeamName"
+    // Game codes can be reused. Only the lobby can establish a room scope.
+    // Retain only the last join and never store the saved player's display name.
+    struct LastJoin: Codable, Equatable {
+        enum Identity: Codable, Equatable {
+            case guest(String)
+            case saved(UUID)
+        }
+
+        let roomID: UUID?
+        let team: String
+        let identity: Identity
     }
 
+    private let lastJoinKey = "jeffpardy.lastJoin"
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
@@ -26,16 +35,23 @@ struct PlayerIdentityStore {
         return playerID
     }
 
-    var lastPlayerName: String {
-        defaults.string(forKey: Key.playerName) ?? ""
+    var lastJoin: LastJoin? {
+        guard let data = defaults.data(forKey: lastJoinKey) else { return nil }
+        return try? JSONDecoder().decode(LastJoin.self, from: data)
     }
 
-    var lastTeamName: String {
-        defaults.string(forKey: Key.teamName) ?? ""
-    }
-
-    func savePlayer(name: String, team: String) {
-        defaults.set(name, forKey: Key.playerName)
-        defaults.set(team, forKey: Key.teamName)
+    func saveJoin(roomID: UUID?, team: String, identity: LastJoin.Identity) {
+        // Without a room ID there is no safe way to reuse free-form text.
+        let remembered: LastJoin.Identity
+        if roomID == nil, case .guest = identity {
+            remembered = .guest("")
+        } else {
+            remembered = identity
+        }
+        let join = LastJoin(roomID: roomID, team: roomID == nil ? "" : team, identity: remembered)
+        defaults.set(try? JSONEncoder().encode(join), forKey: lastJoinKey)
+        // Retire the former unscoped guest defaults.
+        defaults.removeObject(forKey: "jeffpardy.lastPlayerName")
+        defaults.removeObject(forKey: "jeffpardy.lastTeamName")
     }
 }

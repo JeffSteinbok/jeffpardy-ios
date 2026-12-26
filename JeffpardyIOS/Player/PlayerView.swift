@@ -121,7 +121,7 @@ struct PlayerView: View {
             consumePendingGameCode()
         }
         .onChange(of: scenePhase) { _, newPhase in
-            guard newPhase == .active, !viewModel.gameCode.isEmpty else {
+            guard newPhase == .active, hasSelectedGame, viewModel.connectionState != .connecting else {
                 return
             }
             Task {
@@ -139,10 +139,10 @@ struct PlayerView: View {
 
     private var joinView: some View {
         ScrollView {
-            VStack(spacing: 28) {
+            VStack(spacing: hasSelectedGame ? 14 : 28) {
                 JeffpardyLogo()
-                    .frame(maxWidth: 300)
-                    .padding(.top, 16)
+                    .frame(maxWidth: hasSelectedGame ? 190 : 300)
+                    .padding(.top, hasSelectedGame ? 0 : 16)
 
                 Text(hasSelectedGame ? "WHO'S PLAYING?" : "JOIN A GAME")
                     .font(.title.weight(.black))
@@ -213,7 +213,7 @@ struct PlayerView: View {
 
     private var playerDetailsCard: some View {
         JeffpardyCard {
-            VStack(spacing: 14) {
+            VStack(spacing: 10) {
                 HStack {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("GAME CODE")
@@ -260,8 +260,12 @@ struct PlayerView: View {
                         .overlay(.white.opacity(0.15))
                 }
 
+                Text("TEAM")
+                    .font(.caption.weight(.black))
+                    .foregroundStyle(.white.opacity(0.7))
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 TextField(
-                    "",
+                    "Team name",
                     text: $viewModel.team,
                     prompt: Text("Team name").foregroundStyle(.white.opacity(0.55))
                 )
@@ -283,41 +287,109 @@ struct PlayerView: View {
                     }
                 }
 
-                if viewModel.isLoadingPlayers {
-                    ProgressView("Checking for saved players…").tint(.white)
-                } else if !viewModel.savedPlayers.isEmpty {
-                    Menu {
-                        Button("Enter a name") { viewModel.selectedPlayer = nil }
-                        ForEach(viewModel.savedPlayers) { player in
-                            Button(player.name) { viewModel.selectedPlayer = player }
-                        }
-                    } label: {
-                        Label(viewModel.selectedPlayer?.name ?? "Choose a saved player", systemImage: "person.crop.circle")
-                            .font(.headline)
-                            .foregroundStyle(JeffpardyTheme.gold)
-                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    }
-                    .accessibilityHint("Choose a saved player or enter a name.")
-                }
-
-                if viewModel.selectedPlayer == nil {
-                    TextField(
-                        "",
-                        text: $viewModel.name,
-                        prompt: Text("Player name").foregroundStyle(.white.opacity(0.55))
-                    )
-                    .textInputAutocapitalization(.words)
-                    .textFieldStyle(JeffpardyTextFieldStyle())
-                }
+                identityChoice
             }
         }
         .frame(maxWidth: 440)
         .disabled(viewModel.isJoining)
         .task(id: viewModel.connectionState) {
-            if viewModel.connectionState == .connected && viewModel.savedPlayers.isEmpty {
+            if viewModel.connectionState == .connected {
                 await viewModel.loadSavedPlayers()
             }
         }
+    }
+
+    private var identityChoice: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("PLAY AS")
+                .font(.caption.weight(.black))
+                .foregroundStyle(.white.opacity(0.7))
+
+            let layout = tabletType.isAccessibilitySize
+                ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout())
+            layout {
+                modeButton("Guest", mode: .guest)
+                modeButton("Saved player", mode: .saved)
+            }
+
+            if viewModel.draft.mode == .guest {
+                TextField(
+                    "Guest name",
+                    text: $viewModel.draft.guestName,
+                    prompt: Text("Guest name").foregroundStyle(.white.opacity(0.65))
+                )
+                .textInputAutocapitalization(.words)
+                .textFieldStyle(JeffpardyTextFieldStyle())
+            } else {
+                savedPlayerChoice
+            }
+        }
+    }
+
+    private func modeButton(_ title: String, mode: JoinDraft.Mode) -> some View {
+        let selected = viewModel.draft.mode == mode
+        return Button {
+            viewModel.draft.mode = mode
+        } label: {
+            Label(title, systemImage: selected ? "checkmark.circle.fill" : "circle")
+                .font(.subheadline.bold())
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .foregroundStyle(selected ? JeffpardyTheme.boardDark : .white)
+                .background(selected ? JeffpardyTheme.gold : .white.opacity(0.12),
+                            in: RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    @ViewBuilder
+    private var savedPlayerChoice: some View {
+        let draft = viewModel.draft
+        switch draft.rosterState {
+        case .loading:
+            ProgressView("Loading saved players…").tint(.white)
+        case .unavailable:
+            Text("Saved players are unavailable. Try again or play as a guest.")
+            retryRoster
+        case .ready where draft.players.isEmpty:
+            Text("No saved players in this game. Choose Guest to enter a name.")
+            retryRoster
+        case .ready:
+            if draft.savedID != nil && draft.selectedPlayer == nil {
+                Text("That player is no longer available. Choose another player or Guest.")
+                    .font(.subheadline)
+            }
+            Menu {
+                Picker("Saved player", selection: Binding(
+                    get: { viewModel.draft.selectedPlayer?.id },
+                    set: { viewModel.draft.savedID = $0 }
+                )) {
+                    Text("Choose a player").tag(UUID?.none)
+                    ForEach(draft.players) { player in
+                        Text(verbatim: player.name).tag(Optional(player.id))
+                    }
+                }
+            } label: {
+                HStack {
+                    Image(systemName: "person.crop.circle.fill")
+                    Text(verbatim: draft.selectedPlayer?.name ?? "Choose a saved player")
+                    Spacer()
+                    Image(systemName: "chevron.up.chevron.down")
+                }
+                .font(.headline)
+                .foregroundStyle(JeffpardyTheme.gold)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 48)
+                .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
+            }
+            .accessibilityHint("Choose a saved player")
+        }
+    }
+
+    private var retryRoster: some View {
+        Button("Retry") { Task { await viewModel.loadSavedPlayers() } }
+            .foregroundStyle(JeffpardyTheme.gold)
+            .disabled(viewModel.connectionState != .connected)
     }
 
     private func labeledDivider(_ label: String) -> some View {
@@ -430,7 +502,6 @@ struct PlayerView: View {
 
     private func selectGame(_ gameCode: String) {
         let normalizedCode = gameCode.uppercased()
-        viewModel.gameCode = normalizedCode
         hasSelectedGame = true
         Task {
             await viewModel.connectToLobby(gameCode: normalizedCode)
