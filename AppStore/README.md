@@ -2,6 +2,12 @@
 
 **Unlisted submission draft only.** Keep this separate from TestFlight. Hold merge and distribution until the approved website is live and the home screen Privacy Policy link works. No App Store Connect state was inspected or changed. Recheck against the selected binary.
 
+## Confirmed submission scope
+
+Use **Jeffpardy** for the **United States and Canada only**. The intended audience spans all ages. Keep the unlisted plan for organizers and participants in group games. Age describes who can participate. The reason for direct distribution depends on how organizers reach a limited group.
+
+This is US English copy. Confirm Canadian localization and support coverage separately. The intended audience does not establish an App Store age rating or a Kids category selection. Name availability and rights remain open.
+
 ## Product page
 
 | Field | Proposed value |
@@ -35,7 +41,7 @@ Choose Guest or Saved player when joining. Compare two six-category boards, subm
 
 Copy the following after merge and a clean walkthrough. The raw link matched the repository fixture without authentication on 2026-12-25. Recheck before review. The Privacy Policy link is on the initial role chooser. Provide a monitored review contact privately in App Store Connect. No sign-in is needed for the custom game path.
 
-> We intend to distribute Jeffpardy as an unlisted app. This is a live multiplayer companion. One reviewer can operate both sides with a desktop browser and an iPhone or iPad. Please stay online and leave the desktop game open.
+> We intend to distribute Jeffpardy as an unlisted app in the United States and Canada only. This is a live multiplayer companion. One reviewer can operate both sides with a desktop browser and an iPhone or iPad. Please stay online and leave the desktop game open.
 >
 > 1. Open https://jeffpardy.net/host in a fresh private desktop window. Leave Access Code blank. Choose Edit Game Data JSON. Replace all editor text with the contents of https://raw.githubusercontent.com/JeffSteinbok/jeffpardy-ios/main/AppStore/review-game.json and click OK. This original arithmetic game uses the custom game option. No archive credentials are needed.
 > 2. For player review, click Enter Game Lobby. On iOS choose Play a Game, enter the six-character lobby code, tap Continue, type Orbit under Team, select Guest, enter Comet under Guest name and tap Join Game. If the roster is unavailable, stay on Guest. The lobby should list the player. Alternatively scan the player QR beside the game link. Nearby access is optional.
@@ -62,13 +68,15 @@ Copy the following after merge and a clean walkthrough. The raw link matched the
 
 > Jeffpardy is for hosts and participants in scheduled group trivia games. The organizer distributes joining instructions directly to the group. The app requires a live web session and either the group's player code or the host's private QR. Someone finding it through search cannot play a standalone game. A direct App Store link would let organizers include installation alongside game instructions for people using their own devices, without requiring one organization's device management. The link could be forwarded. Sessions still require the appropriate game code.
 
-Use this rationale only if the owner confirms a limited audience. Anyone with the link can download the app. A roster choice is not authentication. Confirm actual groups, organizer relationship, invitation channel, expected device/user counts, regions, managed-device mix and why public discovery and organization distribution are unsuitable. Anyone can start a custom web game. If the intended audience is the general public, revisit eligibility. Do not claim organizational restrictions, guaranteed acceptance or confidential distribution.
+Request the United States and Canada only. Under [Apple’s unlisted rules](https://developer.apple.com/support/unlisted-app-distribution/), anyone with the link in an eligible storefront can download the app. Neither a two-country release nor a broad age range establishes a limited audience. A roster choice does not authenticate a player.
+
+Before using this draft, confirm the actual groups, organizer relationship, invitation channel, expected users and devices, managed-device mix and why public discovery and organization distribution are unsuitable. Anyone can start a custom web game. If the intended distribution is open to the public, revisit eligibility with the owner. Keep the release on hold.
 
 ## Release gates
 
 Checked Apple’s linked guidance on 2026-12-25. Revalidate on submission day.
 
-1. Resolve [privacy, support and rights](readiness.md). Verify the correct app record and bundle, agreements, pricing, territories, EU trader status where applicable, copyright holder/year, updated age-rating questionnaire and any applicable regional game licenses. Confirm actual content, user input, web access and simulated wagering when answering. Do not guess the rating or claim tested accessibility features without evidence.
+1. Complete the [US and Canada checklist](readiness.md#us-and-canada-checklist) and resolve privacy, support and rights. Verify the correct app record and bundle, agreements, pricing and copyright holder/year. Claim only tested accessibility features.
 2. Check [Apple's current upload requirements](https://developer.apple.com/news/upcoming-requirements/). The published floor is Xcode 26 with iOS/iPadOS 26 SDK or later. CI targets Xcode 27.2 and SDK 27.2. Keep iOS 17 minimum and both device families. Verify the selected release build reports 1.1 and a unique build number. The existing workflow sets the build from UTC automatically. TestFlight approval is separate.
 3. Inspect the generated screenshots in `AppStore/screenshots/` against the actual build and [Apple specifications](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/). Provide 1–10 in-use images per required size. Use iPhone Dynamic Island large (1320 × 2868) and iPad 13-inch (2064 × 2752). A medium iPhone set (1206 × 2622) is also available. Starting April 2027, Apple requires iPhone Duo screenshots for SDK 27.1+ builds. Add them if submitting then. The [nine captures per device](screenshots/) are named by model and screen. Suggested order is `player`, `join`, `saved`, `vote`, `winner`, `final`, `board`, `clue`, `host-final`. The static sample code and aliases are for pictures only. Use fresh lobby codes for review. Run `bash AppStore/capture.sh` from the repo root on a matching Xcode Mac to regenerate. It builds an unsigned temporary simulator copy with synthetic data and no live join. Check orientation, clipping, alerts, status bar and absence of personal data before use.
 4. Only after owner approval, use [Public distribution](https://developer.apple.com/help/app-store-connect/manage-your-apps-availability/set-distribution-methods/) for the new request. Stop if already privately distributed and check Apple's new-record requirement. Select [Manually release this version](https://developer.apple.com/help/app-store-connect/manage-your-apps-availability/select-an-app-store-version-release-option/) and verify it persisted. Disable any scheduled or automated release. Check whether an earlier public version is already live.
