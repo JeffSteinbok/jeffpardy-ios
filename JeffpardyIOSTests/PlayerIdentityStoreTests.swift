@@ -60,38 +60,108 @@ final class PlayerIdentityStoreTests: XCTestCase {
         )
     }
 
-    func testGuestRelaunchOnlyRestoresSameGame() {
+    func testGuestRelaunchWaitsForConfirmedRoomEvenWithEmptyRoster() {
+        let room = UUID()
         let store = PlayerIdentityStore(defaults: defaults)
-        store.saveJoin(code: "demo42", team: "Comets", identity: .guest("River"))
-
-        let relaunched = PlayerIdentityStore(defaults: defaults)
-        let previous = relaunched.lastJoin(for: "DEMO42")
-        XCTAssertEqual(previous?.team, "Comets")
-        XCTAssertEqual(JoinDraft(previous: previous).identity, .guest("River"))
-        XCTAssertNil(relaunched.lastJoin(for: "NEXT42"))
+        store.saveJoin(roomID: room, team: "Comets", identity: .guest("River"))
+        var draft = JoinDraft(previous: PlayerIdentityStore(defaults: defaults).lastJoin)
+        XCTAssertNil(draft.identity)
+        XCTAssertEqual(draft.team, "")
+        draft.finishLoading(nil)
+        XCTAssertNil(draft.identity)
+        draft.finishLoading([], roomID: room)
+        XCTAssertEqual(draft.identity, .guest("River"))
+        XCTAssertEqual(draft.team, "Comets")
+        draft.finishLoading([], roomID: UUID())
+        XCTAssertNil(draft.identity)
+        XCTAssertEqual(draft.team, "")
     }
 
-    func testSavedRelaunchRequiresFreshUUIDAndUsesCurrentDisplayName() {
+    func testReusedCodeCannotRestoreGuestOrTeamWithoutSameRoom() {
+        let store = PlayerIdentityStore(defaults: defaults)
+        let room = UUID()
+        store.saveJoin(roomID: room, team: "Comets", identity: .guest("River"))
+        for scope in [UUID(), nil] {
+            var draft = JoinDraft(previous: store.lastJoin)
+            draft.finishLoading([], roomID: scope)
+            XCTAssertEqual(draft.guestName, "")
+            XCTAssertEqual(draft.team, "")
+        }
+        store.saveJoin(roomID: nil, team: "Comets", identity: .guest("River"))
+        XCTAssertEqual(store.lastJoin?.identity, .guest(""))
+        XCTAssertEqual(store.lastJoin?.team, "")
+    }
+
+    func testNewGameSameRoomRestoresSavedChoiceAcrossRelaunchWithNewSlot() {
         let id = UUID()
         let store = PlayerIdentityStore(defaults: defaults)
-        store.saveJoin(code: "DEMO42", team: "Comets", identity: .saved(id))
-        let relaunched = PlayerIdentityStore(defaults: defaults)
-        var draft = JoinDraft(previous: relaunched.lastJoin(for: "demo42"))
-        XCTAssertEqual(draft.mode, .saved)
-        XCTAssertNil(draft.identity)
-        XCTAssertNil(draft.selectedPlayer)
-        draft.finishLoading([SavedPlayer(id: id, name: "Nova")])
-        XCTAssertEqual(draft.selectedPlayer?.name, "Nova")
-        XCTAssertEqual(draft.identity, .saved(id))
-        draft.startLoading()
-        XCTAssertNil(draft.identity)
-        draft.finishLoading([SavedPlayer(id: id, name: "Orbit")])
-        XCTAssertEqual(draft.selectedPlayer?.name, "Orbit")
+        for room in [UUID(), nil] {
+            let oldSlot = store.playerID(for: "DEMO42", rosterID: id)
+            store.saveJoin(roomID: room, team: "Comets", identity: .saved(id))
+            let relaunched = PlayerIdentityStore(defaults: defaults)
+            var draft = JoinDraft(previous: relaunched.lastJoin)
+            XCTAssertNil(draft.identity)
+            XCTAssertEqual(draft.team, "")
+            draft.finishLoading([SavedPlayer(id: id, name: "Nova")], roomID: room)
+            XCTAssertEqual(draft.identity, .saved(id))
+            XCTAssertEqual(draft.team, room == nil ? "" : "Comets")
+            XCTAssertNotEqual(relaunched.playerID(for: "NEXT42", rosterID: draft.selectedPlayer?.id), oldSlot)
+            draft.startLoading()
+            XCTAssertNil(draft.identity)
+            draft.finishLoading([SavedPlayer(id: id, name: "Orbit")], roomID: room)
+            XCTAssertEqual(draft.selectedPlayer?.name, "Orbit")
+        }
+    }
 
-        var other = JoinDraft(previous: relaunched.lastJoin(for: "NEXT42"))
-        other.finishLoading(draft.players)
-        XCTAssertEqual(other.mode, .guest)
-        XCTAssertNil(other.identity)
+    func testDifferentRoomRejectsEvenSameSavedUUIDAndSameCode() {
+        let id = UUID()
+        let store = PlayerIdentityStore(defaults: defaults)
+        store.saveJoin(roomID: UUID(), team: "Comets", identity: .saved(id))
+        for room in [UUID(), nil] {
+            var draft = JoinDraft(previous: store.lastJoin)
+            draft.finishLoading([SavedPlayer(id: id, name: "Nova")], roomID: room)
+            XCTAssertNil(draft.identity)
+            XCTAssertNil(draft.savedID)
+            XCTAssertEqual(draft.team, "")
+        }
+    }
+
+    func testDeletedPlayerAfterRelaunchCannotRestoreByName() {
+        let store = PlayerIdentityStore(defaults: defaults)
+        for room in [UUID(), nil] {
+            store.saveJoin(roomID: room, team: "Comets", identity: .saved(UUID()))
+            var draft = JoinDraft(previous: store.lastJoin)
+            draft.finishLoading([SavedPlayer(id: UUID(), name: "Nova")], roomID: room)
+            XCTAssertNil(draft.identity)
+            XCTAssertNil(draft.selectedPlayer)
+            XCTAssertEqual(draft.team, "")
+        }
+    }
+
+    func testReconnectedLobbyCannotCarrySavedSelectionIntoAnotherScope() {
+        let player = SavedPlayer(id: UUID(), name: "Nova")
+        for room in [UUID(), nil] {
+            var draft = JoinDraft()
+            draft.finishLoading([player], roomID: room)
+            draft.mode = .saved
+            draft.savedID = player.id
+            draft.team = "Comets"
+            draft.startLoading()
+            draft.finishLoading([player], roomID: UUID())
+            XCTAssertNil(draft.identity)
+            XCTAssertEqual(draft.team, "")
+        }
+    }
+
+    func testRosterRejectsAmbiguousOrInvalidIdentities() {
+        let player = SavedPlayer(id: UUID(), name: "Nova")
+        let empty = "00000000-0000-0000-0000-000000000000"
+        XCTAssertNil(LobbyRoster(players: [player, player], roomHeader: nil))
+        XCTAssertNil(LobbyRoster(players: [SavedPlayer(id: UUID(uuidString: empty)!, name: "Guest")], roomHeader: nil))
+        XCTAssertNil(LobbyRoster(players: [], roomHeader: "invalid"))
+        XCTAssertNil(LobbyRoster(players: [], roomHeader: empty))
+        let room = UUID()
+        XCTAssertEqual(LobbyRoster(players: [], roomHeader: room.uuidString)?.roomID, room)
     }
 
     func testRemovedPlayerCannotMatchByNameOrFallBackToGuest() {
@@ -113,21 +183,22 @@ final class PlayerIdentityStoreTests: XCTestCase {
     }
 
     func testSwitchDuringLoadPreservesGuestEditsAndRequiresExplicitSavedChoice() {
+        let room = UUID()
         let id = UUID()
         let store = PlayerIdentityStore(defaults: defaults)
-        store.saveJoin(code: "DEMO42", team: "Comets", identity: .saved(id))
-        var draft = JoinDraft(previous: store.lastJoin(for: "DEMO42"))
+        store.saveJoin(roomID: room, team: "Comets", identity: .saved(id))
+        var draft = JoinDraft(previous: store.lastJoin)
         draft.mode = .guest
         draft.guestName = "  River "
-        draft.finishLoading([SavedPlayer(id: id, name: "Nova")])
+        draft.finishLoading([SavedPlayer(id: id, name: "Nova")], roomID: room)
         XCTAssertEqual(draft.identity, .guest("River"))
         XCTAssertNil(draft.selectedPlayer)
         draft.mode = .saved
         XCTAssertEqual(draft.identity, .saved(id))
         draft.mode = .guest
-        store.saveJoin(code: "DEMO42", team: "Comets", identity: .guest("River"))
-        var next = JoinDraft(previous: store.lastJoin(for: "DEMO42"))
-        next.finishLoading(draft.players)
+        store.saveJoin(roomID: room, team: "Comets", identity: .guest("River"))
+        var next = JoinDraft(previous: store.lastJoin)
+        next.finishLoading(draft.players, roomID: room)
         next.mode = .saved
         XCTAssertNil(next.identity)
         next.mode = .guest

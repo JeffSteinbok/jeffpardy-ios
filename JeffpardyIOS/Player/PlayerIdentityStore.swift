@@ -1,7 +1,7 @@
 import Foundation
 
 struct PlayerIdentityStore {
-    // The public lobby exposes a game code and roster UUIDs, but no stable room ID.
+    // Game codes can be reused. Only the lobby can establish a room scope.
     // Retain only the last join and never store the saved player's display name.
     struct LastJoin: Codable, Equatable {
         enum Identity: Codable, Equatable {
@@ -9,7 +9,7 @@ struct PlayerIdentityStore {
             case saved(UUID)
         }
 
-        let code: String
+        let roomID: UUID?
         let team: String
         let identity: Identity
     }
@@ -35,15 +35,20 @@ struct PlayerIdentityStore {
         return playerID
     }
 
-    func lastJoin(for code: String) -> LastJoin? {
-        guard let data = defaults.data(forKey: lastJoinKey),
-              let join = try? JSONDecoder().decode(LastJoin.self, from: data),
-              join.code == code.uppercased() else { return nil }
-        return join
+    var lastJoin: LastJoin? {
+        guard let data = defaults.data(forKey: lastJoinKey) else { return nil }
+        return try? JSONDecoder().decode(LastJoin.self, from: data)
     }
 
-    func saveJoin(code: String, team: String, identity: LastJoin.Identity) {
-        let join = LastJoin(code: code.uppercased(), team: team, identity: identity)
+    func saveJoin(roomID: UUID?, team: String, identity: LastJoin.Identity) {
+        // Without a room ID there is no safe way to reuse free-form text.
+        let remembered: LastJoin.Identity
+        if roomID == nil, case .guest = identity {
+            remembered = .guest("")
+        } else {
+            remembered = identity
+        }
+        let join = LastJoin(roomID: roomID, team: roomID == nil ? "" : team, identity: remembered)
         defaults.set(try? JSONEncoder().encode(join), forKey: lastJoinKey)
         // Retire the former unscoped guest defaults.
         defaults.removeObject(forKey: "jeffpardy.lastPlayerName")

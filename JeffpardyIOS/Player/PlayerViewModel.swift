@@ -5,7 +5,10 @@ import SignalRClient
 @MainActor
 final class PlayerViewModel: ObservableObject {
     @Published var gameCode = ""
-    @Published var team = ""
+    var team: String {
+        get { draft.team }
+        set { draft.team = newValue }
+    }
     @Published var draft = JoinDraft()
     private var lobbySession = UUID()
     private var rosterRequest = UUID()
@@ -76,14 +79,13 @@ final class PlayerViewModel: ObservableObject {
         let result = try? await URLSession.shared.data(for: request)
         guard rosterRequest == token, !Task.isCancelled, gameCode == code, !isJoined else { return }
         guard let (data, response) = result,
-              (response as? HTTPURLResponse)?.statusCode == 200,
+              let http = response as? HTTPURLResponse, http.statusCode == 200,
               let players = try? JSONDecoder().decode([SavedPlayer].self, from: data),
-              Set(players.map(\.id)).count == players.count,
-              players.allSatisfy({ !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else {
+              let roster = LobbyRoster(players: players, roomHeader: http.value(forHTTPHeaderField: "X-Jeffpardy-Room-Id")) else {
             draft.finishLoading(nil)
             return
         }
-        draft.finishLoading(players)
+        draft.finishLoading(roster.players, roomID: roster.roomID)
     }
 
     var canJoin: Bool {
@@ -117,9 +119,7 @@ final class PlayerViewModel: ObservableObject {
         await resetConnection()
         guard lobbySession == lobby else { return }
         self.gameCode = normalizedCode
-        let previous = identityStore.lastJoin(for: normalizedCode)
-        draft = JoinDraft(previous: previous)
-        team = previous?.team ?? ""
+        draft = JoinDraft(previous: identityStore.lastJoin)
         connectionState = .connecting
         errorMessage = nil
 
@@ -165,7 +165,7 @@ final class PlayerViewModel: ObservableObject {
             }
             team = team.trimmingCharacters(in: .whitespacesAndNewlines)
             if case .guest(let guestName) = identity { draft.guestName = guestName }
-            identityStore.saveJoin(code: gameCode, team: team, identity: identity)
+            identityStore.saveJoin(roomID: draft.roomID, team: team, identity: identity)
             isJoined = true
             requestCategoryPoll()
         } catch {
@@ -259,7 +259,6 @@ final class PlayerViewModel: ObservableObject {
         buzzerActivatedAt = nil
         rosterRequest = UUID()
         draft = JoinDraft()
-        team = ""
         teams = [:]
         scores = [:]
         isGameOver = false
