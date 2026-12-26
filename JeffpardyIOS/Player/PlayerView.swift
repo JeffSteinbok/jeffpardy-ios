@@ -1028,6 +1028,8 @@ private struct CategoryBallotView: View {
             VStack(spacing: tablet && spacious ? 26 : 12) {
                 Text(poll.isBoardVote ? "CHOOSE A SUPER JEFFPARDY BOARD" : "CATEGORY VOTE")
                     .font((tablet ? Font.largeTitle : .title2).weight(.black))
+                    .lineLimit(poll.isBoardVote ? 4 : nil)
+                    .minimumScaleFactor(poll.isBoardVote ? 0.7 : 1)
                     .tracking(1.5)
                     .multilineTextAlignment(.center)
                     .accessibilityAddTraits(.isHeader)
