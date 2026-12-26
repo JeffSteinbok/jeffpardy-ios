@@ -1,4 +1,5 @@
 import XCTest
+@testable import SignalRClient
 @testable import JeffpardyIOS
 
 final class SignalRModelDecodingTests: XCTestCase {
@@ -174,5 +175,73 @@ final class SignalRModelDecodingTests: XCTestCase {
         let clue = try JSONDecoder().decode(HostClue.self, from: data)
 
         XCTAssertEqual(clue.question, "What is Mars?")
+    }
+}
+
+@MainActor
+final class HostRevealTests: XCTestCase {
+    func testPrivateRevealsIncludePlainTextBeforeActivationAndWithoutBuzzing() async {
+        // Use the real SignalR parser without opening a socket. One WebSocket
+        // frame may carry multiple record-separated invocations.
+
+        let host = HostSecondaryViewModel()
+        let connection = HubConnectionBuilder().withUrl(url: "https://example.invalid/hub").build()
+        await host.registerHandlers(on: connection)
+        await connection.processIncomingData(.string("{}\u{1e}"))
+
+        func receive(_ events: String...) async {
+            let frame = events.map { "{\"type\":1," + $0 + "}\u{1e}" }.joined()
+            await connection.processIncomingData(.string(frame))
+        }
+
+        let round = HostGameRound(id: 0, categories: [])
+        await receive(
+            #""target":"startRound","arguments":[{"id":0,"categories":[]}]"#,
+            #""target":"broadcastScores","arguments":[{"Blue":100}]"#,
+            #""target":"showClue","arguments":[{"clue":"<b>Regular</b>","question":"One &amp; Two"}]"#
+        )
+        let regular = HostDisplayState.clue(HostClue(clue: "Regular", question: "One & Two"))
+        XCTAssertEqual(host.displayState, regular)
+        XCTAssertFalse(host.isDailyDouble)
+
+        let player = #"{"name":"Sky","team":"Blue","connectionId":"p"}"#
+        await receive(
+            #""target":"activateBuzzer","arguments":[]"#,
+            #""target":"assignWinner","arguments":[\#(player),120,[{"player":\#(player),"time":120}]]"#,
+            #""target":"resetBuzzer","arguments":[]"#
+        )
+        XCTAssertEqual(host.topBuzzers.first?.time, 120)
+        XCTAssertEqual(host.displayState, regular)
+        await receive(#""target":"activateBuzzer","arguments":[]"#)
+        XCTAssertTrue(host.topBuzzers.isEmpty)
+        XCTAssertEqual(host.displayState, regular)
+
+        await receive(#""target":"dailyDoublePhase","arguments":["Blue",false]"#)
+        XCTAssertEqual(host.displayState, .round(round))
+        await receive(
+            #""target":"dailyDoublePhase","arguments":["Blue",true]"#,
+            #""target":"showClue","arguments":[{"clue":"Double","question":"Two"}]"#
+        )
+        XCTAssertEqual(host.displayState, .clue(HostClue(clue: "Double", question: "Two")))
+
+        XCTAssertTrue(host.isDailyDouble)
+        await receive(
+            #""target":"dailyDoublePhase","arguments":[null,false]"#,
+            #""target":"clearClue","arguments":[]"#
+        )
+        XCTAssertEqual(host.displayState, .round(round))
+        XCTAssertFalse(host.isDailyDouble)
+
+        await receive(
+            #""target":"startRound","arguments":[{"id":2,"categories":[]}]"#,
+            #""target":"startFinalJeffpardy","arguments":[{"Blue":200}]"#,
+            #""target":"showClue","arguments":[{"clue":"Final","question":"Three"}]"#,
+            #""target":"showFinalJeffpardyClue","arguments":[]"#
+        )
+        XCTAssertTrue(host.isFinalRound)
+        XCTAssertEqual(host.displayState, .clue(HostClue(clue: "Final", question: "Three")))
+        await receive(#""target":"endGame","arguments":[{"Blue":400}]"#)
+        XCTAssertEqual(host.displayState, .waiting)
+        XCTAssertFalse(host.isFinalRound)
     }
 }
