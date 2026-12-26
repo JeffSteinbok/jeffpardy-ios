@@ -159,7 +159,7 @@ struct HostSecondaryView: View {
 
             displayContent
 
-            if isShowingClue && !viewModel.isFinalRound {
+            if isShowingClue && !viewModel.isFinalRound && !viewModel.isDailyDouble {
                 buzzerResults
             }
         }
@@ -204,15 +204,15 @@ struct HostSecondaryView: View {
 
         case let .clue(clue) where viewModel.isFinalRound:
             FinalReadingView(
-                clue: htmlToPlainText(clue.clue),
-                response: htmlToPlainText(clue.question).trimmingCharacters(in: .whitespacesAndNewlines)
+                clue: clue.clue,
+                response: clue.question.trimmingCharacters(in: .whitespacesAndNewlines)
             )
             .id(clue.clue)
 
         case let .clue(clue):
             VStack(spacing: 16) {
                 ScrollView {
-                    Text(htmlToPlainText(clue.clue))
+                    Text(clue.clue)
                         .font(.system(size: 34, weight: .bold))
                         .multilineTextAlignment(.center)
                         .minimumScaleFactor(0.5)
@@ -224,6 +224,8 @@ struct HostSecondaryView: View {
 
                 answerPanel(for: clue)
             }
+            .id(clue.clue)
+            .privacySensitive()
         }
     }
 
@@ -232,7 +234,7 @@ struct HostSecondaryView: View {
     /// goes up, not once a buzz resolves.
     @ViewBuilder
     private func answerPanel(for clue: HostClue) -> some View {
-        let answer = htmlToPlainText(clue.question)
+        let answer = clue.question
             .trimmingCharacters(in: .whitespacesAndNewlines)
 
         if !answer.isEmpty {
@@ -361,24 +363,6 @@ struct HostSecondaryView: View {
         Task {
             await viewModel.connect(gameCode: gameCode, hostCode: hostCode)
         }
-    }
-
-    private func htmlToPlainText(_ html: String) -> String {
-        guard
-            let data = html.data(using: .utf8),
-            let attributed = try? NSAttributedString(
-                data: data,
-                options: [
-                    .documentType: NSAttributedString.DocumentType.html,
-                    .characterEncoding: String.Encoding.utf8.rawValue,
-                ],
-                documentAttributes: nil
-            )
-        else {
-            return html
-        }
-
-        return attributed.string
     }
 }
 

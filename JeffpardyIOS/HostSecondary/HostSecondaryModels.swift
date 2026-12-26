@@ -1,4 +1,4 @@
-import Foundation
+import UIKit
 
 struct HostCategory: Codable, Equatable {
     let title: String
@@ -52,6 +52,33 @@ struct HostGameRound: Codable, Equatable {
 struct HostClue: Codable, Equatable {
     let clue: String
     let question: String
+
+    // The HTML importer can run the main run loop. Calling it in a SwiftUI
+    // body can leave the old screen visible until another event invalidates it.
+    @MainActor
+    var plainText: HostClue {
+        HostClue(clue: htmlToPlainText(clue), question: htmlToPlainText(question))
+    }
+
+    @MainActor
+    private func htmlToPlainText(_ html: String) -> String {
+        guard html.contains("<") || html.contains("&") else { return html }
+        guard
+            let data = html.data(using: .utf8),
+            let attributed = try? NSAttributedString(
+                data: data,
+                options: [
+                    .documentType: NSAttributedString.DocumentType.html,
+                    .characterEncoding: String.Encoding.utf8.rawValue,
+                ],
+                documentAttributes: nil
+            )
+        else {
+            return html
+        }
+
+        return attributed.string
+    }
 }
 
 enum HostDisplayState: Equatable {
