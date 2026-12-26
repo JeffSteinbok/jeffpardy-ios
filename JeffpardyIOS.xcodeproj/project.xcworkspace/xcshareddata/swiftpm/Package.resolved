@@ -6,8 +6,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/dotnet/signalr-client-swift",
       "state" : {
-        "revision" : "1a27323e478ad75dc8383a11f0c5d5cce62afc6e",
-        "version" : "1.0.0"
+        "revision" : "6ef4564aca3ff1e6e4e1b2a7863a24f9b4597b02",
+        "version" : "1.0.1"
       }
     }
   ],
