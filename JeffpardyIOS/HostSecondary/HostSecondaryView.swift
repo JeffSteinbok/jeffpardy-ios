@@ -2,8 +2,12 @@ import SwiftUI
 import UIKit
 
 struct HostSecondaryView: View {
+    var pairing: HostPairing? = nil
     let onExit: () -> Void
-    @State private var gameCode = ""
+    @State private var scannedPairing: HostPairing?
+    private var activePairing: HostPairing? { pairing ?? scannedPairing }
+    private var gameCode: String { activePairing?.gameCode ?? "" }
+
     @State private var localErrorMessage: String?
     @StateObject private var nearbyAdvertiser = NearbyGameAdvertiser()
     @StateObject private var viewModel = HostSecondaryViewModel()
@@ -18,6 +22,11 @@ struct HostSecondaryView: View {
                 } else {
                     nativeDisplay
                 }
+            }
+            .task(id: activePairing) {
+                guard let activePairing else { return }
+                nearbyAdvertiser.start(gameCode: activePairing.gameCode)
+                await viewModel.connect(gameCode: activePairing.gameCode, hostCode: activePairing.hostCode)
             }
             .keepScreenAwake(!gameCode.isEmpty)
             .gameInProgress(!gameCode.isEmpty)
@@ -339,25 +348,11 @@ struct HostSecondaryView: View {
     }
 
     private func handleScannedPayload(_ payload: String) {
-        guard
-            let url = URL(string: payload),
-            ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
-            AppConfiguration.isRecognizedHost(url.host),
-            url.path.lowercased() == "/hostsecondary",
-            let fragment = url.fragment,
-            fragment.count == 12,
-            fragment.allSatisfy({ $0.isLetter || $0.isNumber })
-        else {
+        guard let url = URL(string: payload), let scanned = HostPairing(scan: url) else {
             localErrorMessage = "Scan a Jeffpardy Host Secondary QR code."
             return
         }
-
-        gameCode = String(fragment.prefix(6)).uppercased()
-        let hostCode = String(fragment.suffix(6)).uppercased()
-        nearbyAdvertiser.start(gameCode: gameCode)
-        Task {
-            await viewModel.connect(gameCode: gameCode, hostCode: hostCode)
-        }
+        scannedPairing = scanned
     }
 }
 
