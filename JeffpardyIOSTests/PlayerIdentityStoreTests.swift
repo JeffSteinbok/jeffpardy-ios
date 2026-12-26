@@ -60,13 +60,77 @@ final class PlayerIdentityStoreTests: XCTestCase {
         )
     }
 
-    func testLastPlayerProfilePersistsAcrossStoreInstances() {
+    func testGuestRelaunchOnlyRestoresSameGame() {
         let store = PlayerIdentityStore(defaults: defaults)
-        store.savePlayer(name: "Jeff", team: "Champions")
+        store.saveJoin(code: "demo42", team: "Comets", identity: .guest("River"))
 
-        let restoredStore = PlayerIdentityStore(defaults: defaults)
+        let relaunched = PlayerIdentityStore(defaults: defaults)
+        let previous = relaunched.lastJoin(for: "DEMO42")
+        XCTAssertEqual(previous?.team, "Comets")
+        XCTAssertEqual(JoinDraft(previous: previous).identity, .guest("River"))
+        XCTAssertNil(relaunched.lastJoin(for: "NEXT42"))
+    }
 
-        XCTAssertEqual(restoredStore.lastPlayerName, "Jeff")
-        XCTAssertEqual(restoredStore.lastTeamName, "Champions")
+    func testSavedRelaunchRequiresFreshUUIDAndUsesCurrentDisplayName() {
+        let id = UUID()
+        let store = PlayerIdentityStore(defaults: defaults)
+        store.saveJoin(code: "DEMO42", team: "Comets", identity: .saved(id))
+        let relaunched = PlayerIdentityStore(defaults: defaults)
+        var draft = JoinDraft(previous: relaunched.lastJoin(for: "demo42"))
+        XCTAssertEqual(draft.mode, .saved)
+        XCTAssertNil(draft.identity)
+        XCTAssertNil(draft.selectedPlayer)
+        draft.finishLoading([SavedPlayer(id: id, name: "Nova")])
+        XCTAssertEqual(draft.selectedPlayer?.name, "Nova")
+        XCTAssertEqual(draft.identity, .saved(id))
+        draft.startLoading()
+        XCTAssertNil(draft.identity)
+        draft.finishLoading([SavedPlayer(id: id, name: "Orbit")])
+        XCTAssertEqual(draft.selectedPlayer?.name, "Orbit")
+
+        var other = JoinDraft(previous: relaunched.lastJoin(for: "NEXT42"))
+        other.finishLoading(draft.players)
+        XCTAssertEqual(other.mode, .guest)
+        XCTAssertNil(other.identity)
+    }
+
+    func testRemovedPlayerCannotMatchByNameOrFallBackToGuest() {
+        let id = UUID()
+        var draft = JoinDraft()
+        draft.guestName = "Nova"
+        draft.mode = .saved
+        draft.savedID = id
+        draft.finishLoading([SavedPlayer(id: id, name: "Nova")])
+        XCTAssertEqual(draft.identity, .saved(id))
+        draft.finishLoading([SavedPlayer(id: UUID(), name: "Nova")])
+        XCTAssertNil(draft.identity)
+        draft.finishLoading([])
+        XCTAssertNil(draft.identity)
+        draft.finishLoading(nil)
+        XCTAssertNil(draft.identity)
+        draft.mode = .guest
+        XCTAssertEqual(draft.identity, .guest("Nova"))
+    }
+
+    func testSwitchDuringLoadPreservesGuestEditsAndRequiresExplicitSavedChoice() {
+        let id = UUID()
+        let store = PlayerIdentityStore(defaults: defaults)
+        store.saveJoin(code: "DEMO42", team: "Comets", identity: .saved(id))
+        var draft = JoinDraft(previous: store.lastJoin(for: "DEMO42"))
+        draft.mode = .guest
+        draft.guestName = "  River "
+        draft.finishLoading([SavedPlayer(id: id, name: "Nova")])
+        XCTAssertEqual(draft.identity, .guest("River"))
+        XCTAssertNil(draft.selectedPlayer)
+        draft.mode = .saved
+        XCTAssertEqual(draft.identity, .saved(id))
+        draft.mode = .guest
+        store.saveJoin(code: "DEMO42", team: "Comets", identity: .guest("River"))
+        var next = JoinDraft(previous: store.lastJoin(for: "DEMO42"))
+        next.finishLoading(draft.players)
+        next.mode = .saved
+        XCTAssertNil(next.identity)
+        next.mode = .guest
+        XCTAssertEqual(next.guestName, "River")
     }
 }

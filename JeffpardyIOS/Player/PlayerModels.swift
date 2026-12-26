@@ -130,3 +130,50 @@ struct CategoryBallotResult: Decodable {
     let status: String
     let state: CategoryPollState
 }
+
+struct JoinDraft {
+    enum Mode { case guest, saved }
+    enum RosterState { case loading, ready, unavailable }
+
+    var mode: Mode = .guest
+    var guestName = ""
+    var savedID: UUID?
+    private(set) var players: [SavedPlayer] = []
+    private(set) var rosterState: RosterState = .loading
+
+    init(previous: PlayerIdentityStore.LastJoin? = nil) {
+        switch previous?.identity {
+        case .guest(let name):
+            guestName = name
+        case .saved(let id):
+            mode = .saved
+            savedID = id
+        case nil:
+            break
+        }
+    }
+
+    var selectedPlayer: SavedPlayer? {
+        guard mode == .saved, rosterState == .ready else { return nil }
+        return players.first { $0.id == savedID }
+    }
+
+    var identity: PlayerIdentityStore.LastJoin.Identity? {
+        switch mode {
+        case .guest:
+            let name = guestName.trimmingCharacters(in: .whitespacesAndNewlines)
+            return name.isEmpty ? nil : .guest(name)
+        case .saved:
+            return selectedPlayer.map { .saved($0.id) }
+        }
+    }
+
+    mutating func startLoading() {
+        rosterState = .loading
+    }
+
+    mutating func finishLoading(_ roster: [SavedPlayer]?) {
+        players = roster ?? []
+        rosterState = roster == nil ? .unavailable : .ready
+    }
+}

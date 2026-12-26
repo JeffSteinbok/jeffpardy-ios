@@ -1,11 +1,20 @@
 import Foundation
 
 struct PlayerIdentityStore {
-    private enum Key {
-        static let playerName = "jeffpardy.lastPlayerName"
-        static let teamName = "jeffpardy.lastTeamName"
+    // The public lobby exposes a game code and roster UUIDs, but no stable room ID.
+    // Retain only the last join and never store the saved player's display name.
+    struct LastJoin: Codable, Equatable {
+        enum Identity: Codable, Equatable {
+            case guest(String)
+            case saved(UUID)
+        }
+
+        let code: String
+        let team: String
+        let identity: Identity
     }
 
+    private let lastJoinKey = "jeffpardy.lastJoin"
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
@@ -26,16 +35,18 @@ struct PlayerIdentityStore {
         return playerID
     }
 
-    var lastPlayerName: String {
-        defaults.string(forKey: Key.playerName) ?? ""
+    func lastJoin(for code: String) -> LastJoin? {
+        guard let data = defaults.data(forKey: lastJoinKey),
+              let join = try? JSONDecoder().decode(LastJoin.self, from: data),
+              join.code == code.uppercased() else { return nil }
+        return join
     }
 
-    var lastTeamName: String {
-        defaults.string(forKey: Key.teamName) ?? ""
-    }
-
-    func savePlayer(name: String, team: String) {
-        defaults.set(name, forKey: Key.playerName)
-        defaults.set(team, forKey: Key.teamName)
+    func saveJoin(code: String, team: String, identity: LastJoin.Identity) {
+        let join = LastJoin(code: code.uppercased(), team: team, identity: identity)
+        defaults.set(try? JSONEncoder().encode(join), forKey: lastJoinKey)
+        // Retire the former unscoped guest defaults.
+        defaults.removeObject(forKey: "jeffpardy.lastPlayerName")
+        defaults.removeObject(forKey: "jeffpardy.lastTeamName")
     }
 }
