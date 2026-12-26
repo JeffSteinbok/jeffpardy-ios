@@ -7,6 +7,7 @@ struct PlayerView: View {
     let onExit: () -> Void
     @StateObject private var viewModel = PlayerViewModel()
     @StateObject private var nearbyBrowser = NearbyGameBrowser()
+    @Environment(\.dynamicTypeSize) private var tabletType
     @Environment(\.scenePhase) private var scenePhase
     @State private var hasSelectedGame = false
     @State private var isShowingScanner = false
@@ -20,7 +21,13 @@ struct PlayerView: View {
                     } else if viewModel.finalPhase != .inactive {
                         finalJeffpardyView
                     } else if let poll = viewModel.categoryPoll {
-                        categoryVotingView(poll)
+                        if UIDevice.current.userInterfaceIdiom == .pad {
+                            tabletVote(poll)
+                        } else {
+                            categoryVotingView(poll)
+                        }
+                    } else if UIDevice.current.userInterfaceIdiom == .pad {
+                        tabletBuzzer
                     } else {
                         buzzerView
                     }
@@ -157,7 +164,7 @@ struct PlayerView: View {
                         selectGame(viewModel.gameCode)
                     }
                 } label: {
-                    if viewModel.connectionState == .connecting {
+                    if viewModel.connectionState == .connecting || viewModel.isJoining {
                         ProgressView()
                             .tint(.white)
                             .frame(maxWidth: .infinity)
@@ -276,16 +283,41 @@ struct PlayerView: View {
                     }
                 }
 
-                TextField(
-                    "",
-                    text: $viewModel.name,
-                    prompt: Text("Player name").foregroundStyle(.white.opacity(0.55))
-                )
-                .textInputAutocapitalization(.words)
-                .textFieldStyle(JeffpardyTextFieldStyle())
+                if viewModel.isLoadingPlayers {
+                    ProgressView("Checking for saved players…").tint(.white)
+                } else if !viewModel.savedPlayers.isEmpty {
+                    Menu {
+                        Button("Enter a name") { viewModel.selectedPlayer = nil }
+                        ForEach(viewModel.savedPlayers) { player in
+                            Button(player.name) { viewModel.selectedPlayer = player }
+                        }
+                    } label: {
+                        Label(viewModel.selectedPlayer?.name ?? "Choose a saved player", systemImage: "person.crop.circle")
+                            .font(.headline)
+                            .foregroundStyle(JeffpardyTheme.gold)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    }
+                    .accessibilityHint("Choose a saved player or enter a name.")
+                }
+
+                if viewModel.selectedPlayer == nil {
+                    TextField(
+                        "",
+                        text: $viewModel.name,
+                        prompt: Text("Player name").foregroundStyle(.white.opacity(0.55))
+                    )
+                    .textInputAutocapitalization(.words)
+                    .textFieldStyle(JeffpardyTextFieldStyle())
+                }
             }
         }
         .frame(maxWidth: 440)
+        .disabled(viewModel.isJoining)
+        .task(id: viewModel.connectionState) {
+            if viewModel.connectionState == .connected && viewModel.savedPlayers.isEmpty {
+                await viewModel.loadSavedPlayers()
+            }
+        }
     }
 
     private func labeledDivider(_ label: String) -> some View {
@@ -640,26 +672,31 @@ struct PlayerView: View {
         ScrollView {
             VStack(spacing: 14) {
                 buzzerHeader
-                CategoryBallotView(
-                    poll: poll,
-                    deadline: viewModel.categoryPollDeadline,
-                    isConnected: viewModel.connectionState == .connected,
-                    isSubmitting: viewModel.isSubmittingCategoryBallot,
-                    isRecovering: viewModel.isRecoveringCategoryBallot,
-                    message: viewModel.categoryBallotMessage
-                ) { optionID in
-                    Task {
-                        await viewModel.submitCategoryBallot(pollID: poll.id, optionID: optionID)
-                    }
-                }
-                .id(poll.id)
-                .frame(maxWidth: 520)
+                categoryBallot(poll)
+                    .frame(maxWidth: poll.isBoardVote ? 800 : 520)
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .jeffpardyBackground()
+    }
+
+    private func categoryBallot(_ poll: CategoryPoll, viewport: CGSize = .zero) -> some View {
+        CategoryBallotView(
+            poll: poll,
+            deadline: viewModel.categoryPollDeadline,
+            isConnected: viewModel.connectionState == .connected,
+            isSubmitting: viewModel.isSubmittingCategoryBallot,
+            isRecovering: viewModel.isRecoveringCategoryBallot,
+            message: viewModel.categoryBallotMessage,
+            viewport: viewport
+        ) { optionID in
+            Task {
+                await viewModel.submitCategoryBallot(pollID: poll.id, optionID: optionID)
+            }
+        }
+        .id(poll.id)
     }
 
     private var finalJeffpardyView: some View {
@@ -820,6 +857,138 @@ struct PlayerView: View {
     }
 }
 
+private extension PlayerView {
+    var tabletBuzzer: some View {
+        GeometryReader { proxy in
+            let w = proxy.size.width
+            let h = proxy.size.height
+            let wide = w > h && w >= 890 && !tabletType.isAccessibilitySize
+            let diameter = max(150, min(wide ? w * 0.39 : w * 0.68, h * (wide ? 0.52 : 0.38), 490))
+            let layout = wide ? AnyLayout(HStackLayout(spacing: 42)) : AnyLayout(VStackLayout(spacing: 26))
+            ScrollView {
+                VStack(spacing: 18) {
+                    buzzerHeader
+                    layout {
+                        VStack(spacing: 16) {
+                            Text(verbatim: "\(viewModel.name) • \(viewModel.team)")
+                                .font(.title2.weight(.heavy))
+                            Button(action: buzz) {
+                                ZStack {
+                                    Circle()
+                                        .fill(RadialGradient(colors: [buzzerColor, buzzerColor.opacity(0.5)],
+                                                             center: .topLeading, startRadius: 0, endRadius: diameter))
+                                        .overlay(Circle().stroke(.white.opacity(0.84), lineWidth: 8))
+                                        .shadow(color: buzzerColor.opacity(0.55), radius: 22)
+                                    Text(verbatim: tabletStatus)
+                                        .font(.system(size: diameter * 0.18, weight: .black))
+                                        .lineLimit(1).minimumScaleFactor(0.5)
+                                        .frame(width: diameter * 0.84)
+                                }
+                                .frame(width: diameter, height: diameter)
+                                .contentShape(Circle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Jeffpardy buzzer")
+                            .accessibilityValue(Text(viewModel.buzzerState.label))
+                            .accessibilityHint("Tap when the buzzer turns green")
+                            Text(buzzerHelp)
+                                .font(.title3.weight(.semibold))
+                                .foregroundStyle(.white.opacity(0.9))
+                            if case let .winner(_, team, time) = viewModel.buzzerState {
+                                Text(verbatim: "\(team) • \(time) ms").font(.headline)
+                            }
+                            Menu {
+                                Picker("Handicap", selection: $viewModel.handicap) {
+                                    ForEach(Array(stride(from: 0, through: 300, by: 50)), id: \.self) { value in
+                                        Text("\(value) ms").tag(value)
+                                    }
+                                }
+                            } label: {
+                                Label("Handicap · \(viewModel.handicap) ms", systemImage: "chevron.down")
+                                    .font(.headline).frame(minHeight: 48).padding(.horizontal, 18)
+                                    .background(.white.opacity(0.08), in: Capsule())
+                            }
+                            .tint(JeffpardyTheme.gold)
+                        }
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+                        TabletScores(teams: viewModel.sortedTeams, scores: viewModel.scores,
+                                     stack: w < 560 || tabletType.isAccessibilitySize)
+                    }
+                    .frame(maxWidth: wide ? 1380 : 890, minHeight: max(0, h - 132))
+                }
+                .padding(.horizontal, w > 700 ? 36 : 16)
+                .padding(.vertical, 16)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .jeffpardyBackground()
+    }
+
+    var tabletStatus: String {
+        switch viewModel.buzzerState {
+        case .winner: "WINNER"
+        case .submitted: "SENT"
+        default: viewModel.buzzerState.label
+        }
+    }
+
+    func tabletVote(_ poll: CategoryPoll) -> some View {
+        GeometryReader { geo in
+            ScrollView {
+                VStack(spacing: 12) {
+                    buzzerHeader
+                    categoryBallot(poll, viewport: geo.size)
+                        .frame(maxWidth: 1300, minHeight: max(0, geo.size.height - 130))
+                }
+                .padding(.horizontal, geo.size.width > 680 ? 34 : 14)
+                .padding(.vertical, 16)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .jeffpardyBackground()
+    }
+}
+
+private struct TabletScores: View {
+    let teams: [Team]
+    let scores: [String: Int]
+    let stack: Bool
+
+    var body: some View {
+        JeffpardyCard(padding: stack ? 16 : 26) {
+            VStack(alignment: .leading, spacing: 14) {
+                Label("STANDINGS", systemImage: "list.number")
+                    .font(.title2.weight(.black)).tracking(1)
+                    .accessibilityAddTraits(.isHeader)
+                if teams.isEmpty { Text("Waiting for other players…") }
+                ForEach(teams, id: \.name) { team in
+                    Divider().overlay(.white.opacity(0.25))
+                    let layout = stack ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                                       : AnyLayout(HStackLayout(spacing: 16))
+                    layout {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(verbatim: team.name).font(.title2.weight(.bold))
+                            Text(verbatim: team.players.map(\.name).joined(separator: ", "))
+                                .font(.body).foregroundStyle(.white.opacity(0.8))
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        Text((scores[team.name] ?? 0).formatted())
+                            .font(.title.monospacedDigit().weight(.black))
+                            .foregroundStyle(JeffpardyTheme.gold)
+                            .layoutPriority(1)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(minHeight: 58)
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
 private struct CategoryBallotView: View {
     let poll: CategoryPoll
     let deadline: ContinuousClock.Instant
@@ -827,9 +996,27 @@ private struct CategoryBallotView: View {
     let isSubmitting: Bool
     let isRecovering: Bool
     let message: String?
+    let viewport: CGSize
     let submit: (String) -> Void
 
     @State private var selection: String?
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var tablet: Bool { viewport.width > 0 }
+    private var result: Bool { poll.acceptedOptionId != nil || poll.status == .confirmed }
+    private var spacious: Bool { viewport.height >= 960 }
+    private var rowHeight: CGFloat {
+        guard tablet else { return 0 }
+        let reserve: CGFloat = result ? 430 : 480
+        return min(120, max(44, (viewport.height - reserve) / 6))
+    }
+
+    private var categoryFont: Font {
+        guard tablet else { return .subheadline }
+        guard spacious else { return .title3 }
+        return result ? .title : .title2
+    }
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 0.25)) { _ in
@@ -838,80 +1025,130 @@ private struct CategoryBallotView: View {
             let remaining = now.duration(to: deadline).components
             let seconds = remaining.seconds + (remaining.attoseconds > 0 ? 1 : 0)
 
-            JeffpardyCard {
-                VStack(alignment: .leading, spacing: 14) {
-                    Text("Category vote")
-                        .font(.title2.weight(.black))
-                        .accessibilityAddTraits(.isHeader)
+            VStack(spacing: tablet && spacious ? 26 : 12) {
+                Text(poll.isBoardVote ? "SUPER BOARD VOTE" : "CATEGORY VOTE")
+                    .font((tablet ? Font.largeTitle : .title2).weight(.black))
+                    .tracking(1.5)
+                    .multilineTextAlignment(.center)
+                    .accessibilityAddTraits(.isHeader)
 
-                    if let winners = poll.winnerIds, poll.status == .confirmed {
-                        Text("Winning categories")
-                            .font(.headline)
-                        ForEach(winners, id: \.self) { winner in
-                            Text(poll.title(for: winner) ?? winner)
-                                .font(.headline)
-                                .foregroundStyle(JeffpardyTheme.gold)
+                if poll.status == .confirmed, let winners = poll.winnerIds {
+                    Label(poll.isBoardVote ? "Winning board" : "Winning categories", systemImage: "trophy.fill")
+                        .font(tablet ? .title2.bold() : .headline)
+                        .foregroundStyle(JeffpardyTheme.gold)
+                    ForEach(winners, id: \.self) { id in
+                        if let option = poll.options.first(where: { $0.id == id }) {
+                            optionCard(option, selectable: false)
                         }
-                    } else if isOpen {
-                        Label("Voting closes in \(seconds)s", systemImage: "timer")
-                            .monospacedDigit()
-                    } else {
-                        Text("Voting closed. Waiting for the host to confirm the winners.")
                     }
-
-                    if let receipt = poll.acceptedOptionId {
-                        Label("Vote accepted for \(poll.title(for: receipt) ?? receipt).",
-                              systemImage: "checkmark.circle.fill")
-                            .foregroundStyle(.green)
-                    } else if poll.canSubmit(at: now, deadline: deadline) {
-                        ballot
-                    } else if isOpen {
-                        Text("Rejoin the game to vote.")
-                    }
-
-                    if isSubmitting {
-                        ProgressView("Submitting vote…")
-                            .tint(.white)
-                    }
-
-                    if let message {
-                        Text(message)
-                            .font(.subheadline)
-                    }
+                } else if isOpen {
+                    Label("Voting closes in \(seconds)s", systemImage: "timer")
+                        .font(tablet ? .title2.bold() : nil)
+                        .monospacedDigit()
+                        .foregroundStyle(JeffpardyTheme.gold)
+                        .accessibilityLabel("\(seconds) seconds left to vote")
+                } else {
+                    Text(poll.isBoardVote ? "Waiting for the host to confirm the board."
+                                          : "Waiting for the host to confirm the winners.")
+                        .multilineTextAlignment(.center)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+
+                if let receipt = poll.acceptedOptionId {
+                    Label("Vote accepted for \(poll.label(for: receipt) ?? receipt)", systemImage: "checkmark.circle.fill")
+                        .font(tablet ? .title2.bold() : .headline)
+                        .foregroundStyle(.green)
+                    if poll.isBoardVote, poll.status != .confirmed,
+                       let option = poll.options.first(where: { $0.id == receipt }) {
+                        optionCard(option, selectable: false)
+                    }
+                } else if isRecovering || isSubmitting || !isConnected {
+                    ProgressView(!isConnected ? "Reconnecting…" : isSubmitting ? "Submitting vote…" : "Checking vote…")
+                        .tint(.white)
+                } else if poll.canSubmit(at: now, deadline: deadline) {
+                    ballot
+                } else if isOpen {
+                    Text("Rejoin the game to vote.")
+                }
+
+                if let message, !isRecovering {
+                    Text(message).font(.subheadline)
+                }
             }
         }
     }
 
     private var ballot: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Choose one category")
-                .font(.headline)
-
-            ForEach(poll.options) { option in
-                Button {
-                    selection = option.id
-                } label: {
-                    Label(option.title, systemImage: selection == option.id ? "largecircle.fill.circle" : "circle")
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(12)
-                        .background(.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 10))
+        let sideBySide = poll.isBoardVote && (tablet ? viewport.width >= 740 : sizeClass == .regular) && !typeSize.isAccessibilitySize
+        let layout = sideBySide ? AnyLayout(HStackLayout(alignment: .top, spacing: 14))
+                                : AnyLayout(VStackLayout(spacing: 10))
+        return VStack(spacing: tablet && spacious ? 26 : 12) {
+            layout {
+                ForEach(poll.options) { option in
+                    Button {
+                        selection = option.id
+                    } label: {
+                        optionCard(option, selectable: true)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selection == option.id ? .isSelected : [])
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(selection == option.id ? .isSelected : [])
             }
 
-            Button("Submit Vote") {
-                if let selection {
-                    submit(selection)
+            Button {
+                if let selection { submit(selection) }
+            } label: {
+                if tablet {
+                    Text("Submit Vote").font(.title2.bold()).frame(minWidth: 180)
+                } else {
+                    Text("Submit Vote")
                 }
             }
             .buttonStyle(JeffpardyPrimaryButtonStyle())
             .disabled(selection == nil)
             .opacity(selection == nil ? 0.5 : 1)
         }
-        .disabled(!isConnected || isSubmitting || isRecovering)
+    }
+
+    private func optionCard(_ option: CategoryPoll.Option, selectable: Bool) -> some View {
+        let selected = selectable && selection == option.id
+        let shape = RoundedRectangle(cornerRadius: 14)
+        return VStack(alignment: .leading, spacing: tablet ? 0 : 6) {
+            HStack {
+                Text(poll.label(for: option.id) ?? option.title)
+                    .font((tablet ? Font.title : .headline).weight(.black))
+                    .foregroundStyle(JeffpardyTheme.gold)
+                Spacer(minLength: 4)
+                if selectable {
+                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(selected ? JeffpardyTheme.gold : .white.opacity(0.65))
+                        .accessibilityHidden(true)
+                }
+            }
+            .padding(.vertical, tablet ? 10 : 0)
+            if poll.isBoardVote, let titles = option.titles {
+                Divider().overlay(.white.opacity(0.2))
+                ForEach(titles.indices, id: \.self) { index in
+                    if tablet && index > 0 {
+                        Divider().overlay(.white.opacity(0.18))
+                    }
+                    Text(titles[index])
+                        .font(categoryFont.weight(.bold))
+                        .frame(minHeight: rowHeight, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .multilineTextAlignment(.leading)
+        .padding(.horizontal, tablet && viewport.width > 640 ? 26 : 16)
+        .padding(.vertical, 12)
+        .frame(maxWidth: tablet && result ? 890 : .infinity, minHeight: 44, alignment: .leading)
+        .background(selected ? JeffpardyTheme.boardLight : .black.opacity(0.32), in: shape)
+        .overlay(shape.stroke(
+            JeffpardyTheme.gold.opacity(selected || (tablet && result) ? 1 : 0.38),
+            lineWidth: selected ? (tablet ? 4 : 2) : 1
+        ))
+        .contentShape(shape)
+        .accessibilityElement(children: .combine)
     }
 }
 

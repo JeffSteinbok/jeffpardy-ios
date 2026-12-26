@@ -159,7 +159,7 @@ struct HostSecondaryView: View {
 
             displayContent
 
-            if isShowingClue {
+            if isShowingClue && !viewModel.isFinalRound {
                 buzzerResults
             }
         }
@@ -201,6 +201,13 @@ struct HostSecondaryView: View {
                     .padding(.vertical, 2)
             }
             .scrollBounceBehavior(.basedOnSize)
+
+        case let .clue(clue) where viewModel.isFinalRound:
+            FinalReadingView(
+                clue: htmlToPlainText(clue.clue),
+                response: htmlToPlainText(clue.question).trimmingCharacters(in: .whitespacesAndNewlines)
+            )
+            .id(clue.clue)
 
         case let .clue(clue):
             VStack(spacing: 16) {
@@ -377,4 +384,59 @@ struct HostSecondaryView: View {
 
 #Preview {
     HostSecondaryView(onExit: {})
+}
+
+private struct FinalReadingView: View {
+    let clue: String
+    let response: String
+    @ScaledMetric(relativeTo: .title) private var scale: CGFloat = 1
+
+    var body: some View {
+        GeometryReader { proxy in
+            let width = proxy.size.width
+            let portrait = proxy.size.height > width
+            let inset = min(44, width * 0.055)
+            let size = min(portrait ? 74 : 56, max(29, width * 0.076))
+            let gap = min(portrait ? 64 : 32, max(22, width * 0.064))
+            ScrollView {
+                VStack(spacing: gap) {
+                    VStack(spacing: gap * 0.42) {
+                        heading("FINAL CLUE", size)
+                        Text(verbatim: clue)
+                            .font(.system(size: size * scale, weight: .bold))
+                            .foregroundStyle(.white)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.horizontal, inset)
+                    if !response.isEmpty {
+                        JeffpardyCard(padding: inset) {
+                            VStack(spacing: gap * 0.36) {
+                                heading("CORRECT RESPONSE", size)
+                                Text(verbatim: response)
+                                    .font(.system(size: size * 0.86 * scale, weight: .heavy))
+                                    .foregroundStyle(JeffpardyTheme.gold)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                    }
+                }
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 980)
+                .padding(.vertical, gap * 0.5)
+                .frame(maxWidth: .infinity, minHeight: proxy.size.height)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .privacySensitive()
+    }
+
+    private func heading(_ title: String, _ size: CGFloat) -> some View {
+        Text(verbatim: title)
+            .font(.system(size: max(15, size * 0.35) * scale, weight: .heavy))
+            .tracking(1.8)
+            .foregroundStyle(.white.opacity(0.8))
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+    }
 }

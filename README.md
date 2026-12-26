@@ -57,3 +57,15 @@ Configure these repository values under **Settings → Secrets and variables →
 Submission fails unless **Beta App Review Information** (contact details, and a demo account if the app needs a login) is filled in once under the app's TestFlight tab. App Store release remains a separate manual submission.
 
 The API key requires App Manager access. The provisioning profile must be named `AppStore net.steinbok.Jeffpardy`. The workflows use a `testflight` environment, where optional deployment protection rules can be configured. Approval rules apply to both manual and 60-day freshness releases.
+
+## TestFlight 1.1
+
+Suggested What to Test
+
+> Join a room with a saved player or enter a guest name. Try reconnecting before and after a vote. At the first intermission, compare two six-category Super boards, submit one vote and check the winning board. In a custom game try the individual category ballot. During Final, check that only the private host display shows the answer before reveal.
+
+For the room path, use an authorized six-category game with a synthetic roster. Check that saved and guest identities stay separate on the same device. Try a long category title, VoiceOver, larger text, a tied vote and an expired vote. Verify that a disconnected player gets their receipt after reconnecting. Test without a roster as well.
+
+## App Store preparation
+
+See the [1.1 submission packet](AppStore/README.md) for metadata, a synthetic review game, screenshot generation and release holds.

@@ -17,6 +17,20 @@ final class PlayerIdentityStoreTests: XCTestCase {
         super.tearDown()
     }
 
+    func testAppDeclaresLocalUserDefaultsAccess() throws {
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "PrivacyInfo", withExtension: "xcprivacy"))
+        let plist = try PropertyListSerialization.propertyList(
+            from: Data(contentsOf: url), options: [], format: nil
+        )
+        let manifest = try XCTUnwrap(plist as? [String: Any])
+        let entries = try XCTUnwrap(manifest["NSPrivacyAccessedAPITypes"] as? [[String: Any]])
+        let entry = try XCTUnwrap(entries.first {
+            $0["NSPrivacyAccessedAPIType"] as? String == "NSPrivacyAccessedAPICategoryUserDefaults"
+        })
+        let reasons = try XCTUnwrap(entry["NSPrivacyAccessedAPITypeReasons"] as? [String])
+        XCTAssertTrue(reasons.contains("CA92.1"))
+    }
+
     func testPlayerID_IsStableAndGameCodeIsCaseInsensitive() {
         let store = PlayerIdentityStore(defaults: defaults)
 
@@ -24,6 +38,17 @@ final class PlayerIdentityStoreTests: XCTestCase {
         let secondID = store.playerID(for: "ABC123")
 
         XCTAssertEqual(firstID, secondID)
+    }
+
+    func testSavedPlayerReclaimsSameSlotWithoutOverwritingGuestOrAnotherPlayer() {
+        let store = PlayerIdentityStore(defaults: defaults)
+        let rosterID = UUID()
+        let guest = store.playerID(for: "DEMO42")
+        let saved = store.playerID(for: "DEMO42", rosterID: rosterID)
+        XCTAssertNotEqual(saved, guest)
+        XCTAssertNotEqual(saved, store.playerID(for: "DEMO42", rosterID: UUID()))
+        XCTAssertEqual(saved, PlayerIdentityStore(defaults: defaults).playerID(for: "demo42", rosterID: rosterID))
+        XCTAssertEqual(guest, store.playerID(for: "demo42"))
     }
 
     func testPlayerID_IsDifferentForEachGame() {

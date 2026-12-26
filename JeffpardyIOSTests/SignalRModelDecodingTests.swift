@@ -96,6 +96,8 @@ final class SignalRModelDecodingTests: XCTestCase {
         )
         let poll = try XCTUnwrap(result.state.poll)
 
+        XCTAssertFalse(poll.isBoardVote)
+        XCTAssertEqual(poll.label(for: "1"), "Astronomy")
         XCTAssertEqual(result.status, "alreadyVoted")
         XCTAssertEqual(poll.status, .confirmed)
         XCTAssertEqual(poll.acceptedOptionId.flatMap(poll.title(for:)), "Astronomy")
@@ -125,6 +127,38 @@ final class SignalRModelDecodingTests: XCTestCase {
 
         XCTAssertTrue(poll.canSubmit(at: now, deadline: deadline))
         XCTAssertFalse(poll.canSubmit(at: deadline, deadline: deadline))
+    }
+
+    func testFullBoardPollKeepsServerOrderAndSingleWinner() throws {
+        let result = try JSONDecoder().decode(CategoryBallotResult.self, from: Data("""
+        {
+          "status":"alreadyVoted",
+          "state":{"version":1,"poll":{
+            "id":"4a8fcafa-faf5-4ec5-85b0-966b590a3daf","roundId":1,
+            "status":"confirmed","remainingMilliseconds":0,"winnerSlots":1,
+            "options":[
+              {"id":"sky","title":"A • B • C • D • E • F","titles":["A","B","C","D","E","F"]},
+              {"id":"sea","title":"G • H • I • J • K • L","titles":["G","H","I","J","K","L"]}
+            ],
+            "canVote":true,"acceptedOptionId":"sky","winnerIds":["sea"]
+          }}
+        }
+        """.utf8))
+        let poll = try XCTUnwrap(result.state.poll)
+        XCTAssertTrue(poll.isBoardVote)
+        XCTAssertEqual(poll.options.last?.titles, ["G", "H", "I", "J", "K", "L"])
+        XCTAssertEqual(poll.acceptedOptionId.flatMap(poll.label(for:)), "Board 1")
+        XCTAssertEqual(poll.winnerIds?.compactMap(poll.label(for:)), ["Board 2"])
+        XCTAssertFalse(poll.canSubmit(at: .now, deadline: .now.advanced(by: .seconds(10))))
+    }
+
+    func testRoomRosterDecodesOpaqueIDAndUsesLobbyEndpoint() throws {
+        let id = UUID()
+        let players = try JSONDecoder().decode([SavedPlayer].self, from: Data(
+            #"[{"id":"\#(id.uuidString.lowercased())","name":"Comet"}]"#.utf8
+        ))
+        XCTAssertEqual(players, [SavedPlayer(id: id, name: "Comet")])
+        XCTAssertEqual(AppConfiguration.rosterURL(gameCode: "demo42").path, "/api/RoomHistory/Lobby/DEMO42/Roster")
     }
 
     func testHostClueDecodesServerPayload() throws {

@@ -36,6 +36,12 @@ enum AppConfiguration {
         return recognizedHosts.contains { $0.caseInsensitiveCompare(host) == .orderedSame }
     }
 
+    static func rosterURL(gameCode: String) -> URL {
+        baseURL.appending(path: "api/RoomHistory/Lobby")
+            .appending(component: gameCode.uppercased())
+            .appending(path: "Roster")
+    }
+
     static var hubURL: URL {
         baseURL.appending(path: "hub/game")
     }

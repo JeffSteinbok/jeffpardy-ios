@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		00BDB6C36B01D69CD6738446 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 459D8680A769820B58ABB8D9 /* Assets.xcassets */; };
+		D074E5045EBC4F2BA92E8172 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 4AE0971E0FCD44178D8F4AC1 /* PrivacyInfo.xcprivacy */; };
 		00D9B702B4AFD7CE2F4AD7E9 /* AppConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8805D07C3FA25F5A12F0FF4E /* AppConfiguration.swift */; };
 		04A996AFD3E68B1F5EC43766 /* PlayerModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCC2105CACD03E21A27FB47F /* PlayerModels.swift */; };
 		15973EDABF23FA5CAEF30F6F /* HostRoundGridTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 555A52904228974B8009D6F3 /* HostRoundGridTests.swift */; };
@@ -47,6 +48,7 @@
 /* Begin PBXFileReference section */
 		23CCDEAC431055F9CAC4CA84 /* SignalRModelDecodingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignalRModelDecodingTests.swift; sourceTree = "<group>"; };
 		459D8680A769820B58ABB8D9 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		4AE0971E0FCD44178D8F4AC1 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		46845B03945534587E002150 /* ScreenSleepBlocker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenSleepBlocker.swift; sourceTree = "<group>"; };
 		46F6F295832951F8EAD6465F /* HostSecondaryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostSecondaryView.swift; sourceTree = "<group>"; };
 		4A97EE8DD462CF04DB3A3C48 /* NearbyGameBrowser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyGameBrowser.swift; sourceTree = "<group>"; };
@@ -142,6 +144,7 @@
 			isa = PBXGroup;
 			children = (
 				459D8680A769820B58ABB8D9 /* Assets.xcassets */,
+				4AE0971E0FCD44178D8F4AC1 /* PrivacyInfo.xcprivacy */,
 				A16BC6CCDA4747A8B471919C /* Info.plist */,
 				EF4DFF7DFD5062B6869386E3 /* JeffpardyIOS.entitlements */,
 			);
@@ -290,6 +293,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				00BDB6C36B01D69CD6738446 /* Assets.xcassets in Resources */,
+				D074E5045EBC4F2BA92E8172 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -514,7 +518,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 1.1;
 				PRODUCT_BUNDLE_IDENTIFIER = net.steinbok.Jeffpardy;
 				SDKROOT = iphoneos;
 				SUPPORTS_MACCATALYST = NO;
@@ -535,7 +539,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 1.1;
 				PRODUCT_BUNDLE_IDENTIFIER = net.steinbok.Jeffpardy;
 				SDKROOT = iphoneos;
 				SUPPORTS_MACCATALYST = NO;

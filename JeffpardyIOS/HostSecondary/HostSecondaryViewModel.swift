@@ -5,6 +5,7 @@ import SignalRClient
 final class HostSecondaryViewModel: ObservableObject {
     @Published private(set) var connectionState = PlayerConnectionState.disconnected
     @Published private(set) var displayState = HostDisplayState.waiting
+    @Published private(set) var isFinalRound = false
     @Published private(set) var topBuzzers: [BuzzerAttempt] = []
     @Published private(set) var teams: [String: Team] = [:]
     @Published var errorMessage: String?
@@ -53,6 +54,7 @@ final class HostSecondaryViewModel: ObservableObject {
         }
         connection = nil
         connectionState = .disconnected
+        isFinalRound = false
         displayState = .waiting
         topBuzzers = []
         teams = [:]
@@ -67,6 +69,7 @@ final class HostSecondaryViewModel: ObservableObject {
 
         await connection.on("startRound") { [weak self] (round: HostGameRound) in
             await MainActor.run {
+                self?.isFinalRound = round.id == 2
                 self?.displayState = .round(round)
                 self?.topBuzzers = []
             }
