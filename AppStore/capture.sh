@@ -26,18 +26,38 @@ def replace(file, old, new):
 replace("App/RootView", "destination = AppDestination.chooser", """destination: AppDestination = ProcessInfo.processInfo.arguments.contains("host") ? .hostScanner : .player""")
 replace("Player/PlayerView", "nearbyBrowser.start()", "// Offline fixture")
 replace("Player/PlayerView", "await viewModel.resumeConnection()", "return")
-replace("Player/PlayerViewModel", "name = identityStore.lastPlayerName\n        team = identityStore.lastTeamName", """
+replace("Player/PlayerView", "var hasSelectedGame = false", """var hasSelectedGame = ProcessInfo.processInfo.arguments.contains { ["join", "saved"].contains($0) }""")
+replace("Player/PlayerView", "await viewModel.loadSavedPlayers()\n            }", "return\n            }")
+replace("Player/PlayerViewModel", "self.identityStore = identityStore", """
+        self.identityStore = identityStore
+        let args = ProcessInfo.processInfo.arguments
         team = "Orbit"
         gameCode = "DEMO42"
         connectionState = .connected
+        draft.guestName = "Comet"
+        if args.contains("join") {
+            draft.finishLoading([])
+            return
+        }
+        if args.contains("saved") {
+            let player = SavedPlayer(id: UUID(), name: "Comet")
+            draft.finishLoading([player], roomID: UUID())
+            draft.mode = .saved
+            draft.savedID = player.id
+            return
+        }
         isJoined = true
         buzzerState = .ready
-        name = "Comet"
         scores = ["Orbit": 1200, "Nova": 800, "Lunar": 600]
         for (team, alias) in [("Orbit", "Comet"), ("Nova", "Vega"), ("Lunar", "Eclipse")] {
             teams[team] = Team(name: team, players: [Player(team: team, name: alias, connectionId: "")])
         }
-        let args = ProcessInfo.processInfo.arguments
+        if args.contains("final") {
+            finalPhase = .response
+            finalMaxWager = 1200
+            finalWager = 400
+            finalResponse = "What is 48?"
+        }
         if args.contains("vote") || args.contains("winner") {
             let confirmed = args.contains("winner")
             let options = [
@@ -46,7 +66,7 @@ replace("Player/PlayerViewModel", "name = identityStore.lastPlayerName\n        
                     "Tiny Tools", "Wild Wings", "Under Ice"
                 ]),
                 CategoryPoll.Option(id: "1", title: "Sea", titles: [
-                    "Ocean Currents", "The Long Way Around the World in Eighty Days",
+                    "Ocean Currents", "Around the World",
                     "Tide Pools", "City Lights", "At the Helm", "Reef Life"
                 ])
             ]
@@ -61,7 +81,10 @@ replace("HostSecondary/HostSecondaryView", "var gameCode = \"\"", "var gameCode 
 replace("HostSecondary/HostSecondaryViewModel", "self.hubURL = hubURL", """
         self.hubURL = hubURL
         connectionState = .connected
-        if ProcessInfo.processInfo.arguments.contains("board") {
+        if ProcessInfo.processInfo.arguments.contains("host-final") {
+            isFinalRound = true
+            displayState = .clue(HostClue(clue: "What comes next if we keep doubling? 3, 6, 12, 24, …", question: "48"))
+        } else if ProcessInfo.processInfo.arguments.contains("board") {
             let titles = ["Night Sky", "At Sea", "City Lights", "Tiny Tools", "Wild Wings", "Under Ice"]
             displayState = .round(HostGameRound(id: 0, categories: titles.map {
                 HostCategory(title: $0, comment: nil, airDate: nil)
@@ -94,9 +117,9 @@ for model in "$@"; do
     xcrun simctl bootstatus "$device" -b
     xcrun simctl install "$device" "$app"
     xcrun simctl status_bar "$device" override --time 9:41 --batteryState charged --batteryLevel 100
-    for screen in vote winner player board clue; do
+    for screen in join saved player vote winner final board clue host-final; do
         role=player
-        if [[ $screen == board || $screen == clue ]]; then role=host; fi
+        if [[ $screen == board || $screen == clue || $screen == host-final ]]; then role=host; fi
         xcrun simctl launch --terminate-running-process "$device" net.steinbok.Jeffpardy "$role" "$screen"
         sleep 7
         file="$work/$model-$screen.png"
