@@ -2,17 +2,19 @@
 
 ## US and Canada checklist
 
-Owner direction confirmed for **Jeffpardy**, intended for **all ages**, with **unlisted distribution in the United States and Canada only**. These are preparation steps for a separately authorized submission. Apple guidance checked 2026-12-25.
+Owner direction confirmed for **Jeffpardy**, intended for **all ages**, with **public, searchable App Store distribution in the United States and Canada only**. These are preparation steps for a separately authorized submission. Distribution and availability guidance checked 2026-12-26.
 
 - [ ] Verify Jeffpardy is available for the intended app record and applicable localizations. Document name and content rights separately. Determine whether any licenses or permissions apply in either market and obtain any required evidence. Confirm Canadian language, support and pricing needs.
-- [ ] Under [App Availability](https://developer.apple.com/help/app-store-connect/manage-your-apps-availability/manage-availability-for-your-app-on-the-app-store/), choose **Specific Countries or Regions** and select only **United States** and **Canada**. Leave automatic inclusion of future storefronts off. Recheck both selections and all exclusions after unlisted approval and before manual release. A live record with broader availability needs separate owner review before changing access.
+- [ ] Under [App Availability](https://developer.apple.com/help/app-store-connect/manage-your-apps-availability/manage-availability-for-your-app-on-the-app-store/), choose **Specific Countries or Regions** and select only **United States** and **Canada**. Leave automatic inclusion of future storefronts off. Recheck both selections and all exclusions after App Review approval and before manual release. A live record with broader availability needs separate owner review before changing access.
 - [ ] Complete Apple’s [age rating questionnaire](https://developer.apple.com/help/app-store-connect/manage-app-information/set-an-app-age-rating/) against the selected build and reachable content, including archive and custom clues. Assess user-generated content, communication, web access, controls, mature themes, contests and simulated gambling. Check how point wagers work before answering. Review the calculated ratings for both markets and any higher minimum age in the terms.
 - [ ] Keep product copy general. No Made for Kids selection or age override is authorized by the all-ages intent. Apple makes the Kids selection permanent after approval. Avoid child-directed marketing and numeric rating claims.
 - [ ] Review [App Review Guidelines 1.3, 2.3.8 and 5.1.4](https://developer.apple.com/app-store/review/guidelines/) for minors. Determine what consent, parental safeguards, data minimization and deletion processes are needed for names, visible rosters, persistent IDs and saved results in both markets. Verify those protections in the service and policy before release.
 
 ## Website handoff
 
-**Hold merge, TestFlight rollout of this change and App Store submission.** On 2026-12-25 both proposed pages returned HTTP 404 to signed-out HTTPS GET requests. Review and deploy [the companion website change](https://github.com/JeffSteinbok/jeffpardy/pull/221) first. This branch adds a Privacy Policy link beneath the role choices on Home. See [App Review Guidelines §5.1.1](https://developer.apple.com/app-store/review/guidelines/#privacy) for the in-app and metadata requirements.
+### Before merge and submission
+
+**Hold merge, TestFlight rollout of this change and App Store submission.** On 2026-12-26 both proposed pages returned HTTP 404 to signed-out HTTPS GET requests. Review and deploy [the companion website change](https://github.com/JeffSteinbok/jeffpardy/pull/221) first. This branch adds a Privacy Policy link beneath the role choices on Home. See [App Review Guidelines §5.1.1](https://developer.apple.com/app-store/review/guidelines/#privacy) for the in-app and metadata requirements.
 
 * Publish an accessible public policy at https://jeffpardy.net/ios/privacy covering the iOS app, game service and relevant providers. State operator and contact, data and sources, purposes, sharing and protections, retention and deletion periods including backups, consent withdrawal and requests, children's data practices and effective date. Validate against production before publication. Link it from support.
 * Publish https://jeffpardy.net/ios/support with a monitored contact and applicable business contact details per [Apple's support URL requirements](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information/). Include troubleshooting and a link to the policy. Suggested copy follows.
@@ -24,6 +26,12 @@ Owner direction confirmed for **Jeffpardy**, intended for **all ages**, with **u
 > **Getting help** — Include your app version, device model, OS version and the step that failed. Omit player details, game links, QR images and codes.
 
 Check final responses and content in signed-out mobile Safari and from the in-app link on both device families. Check the link with VoiceOver and larger text. Verify TLS, successful page status, readable text, working contact channel and no authentication or redirect loop. Verify associated domains still open player links without intercepting these pages.
+
+### After public release
+
+- [ ] Check that Jeffpardy appears in App Store search in both storefronts. Verify the listing against the app record, developer and icon. Allow time for availability to propagate.
+- [ ] Copy the direct product link from the live App Store listing. Leave the link unset until verified. Test it with US and Canadian storefronts on iPhone and iPad.
+- [ ] With website publishing approval, add the verified link to the iOS download area on jeffpardy.net. Label it “View Jeffpardy on the App Store” and state US and Canada availability. Keep any beta invitation separate. Recheck the published link from the website and ensure player links still open the game.
 
 ## Privacy worksheet for the operator
 
@@ -43,7 +51,7 @@ Have the operator document which records survive each session, who can retrieve 
 
 ## Owner decisions
 
-* Confirm the limited audience and distribution history before using the [unlisted draft and release sequence](README.md#unlisted-request-draft). Provide dedicated non-expiring review access privately for every restricted feature and a monitored review contact. Keep the backend available. Rehearse the synthetic script on the selected build, including player and host QR paths, reconnect and confirmation on both screens.
+* Confirm the app record and distribution history before following the [public release gates](README.md#release-gates). Provide dedicated non-expiring review access privately for every restricted feature and a monitored review contact. Keep the backend available. Rehearse the synthetic script on the selected build, including player and host QR paths, reconnect and confirmation on both screens.
 * Review [App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/) 1.2, 2.1, 2.3, 4.1, 5.1 and 5.2. Document rights for the name, logo, presentation, game format, archived clues and responses, audio, art and any third-party services. Existing non-affiliation text and a source license do not establish those rights. Obtain evidence or replace/remove affected content before submission. The sample game does not resolve rights in other reachable games.
 * Assess user-supplied names, custom clues and responses for moderation requirements. Verify filtering, reporting, blocking, timely response and published contact where applicable. Confirm point-only rules and absence or presence of prizes, payments and redeemable value.
 * Confirm the existing `ITSAppUsesNonExemptEncryption=false` against the final binary including SignalR, system transport and nearby APIs. Follow [Apple's export compliance process](https://developer.apple.com/help/app-store-connect/manage-app-information/overview-of-export-compliance/) and obtain any required documentation. No classification was changed here.
