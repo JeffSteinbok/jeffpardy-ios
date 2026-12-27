@@ -72,3 +72,44 @@ final class AppConfigurationTests: XCTestCase {
         XCTAssertFalse(AppConfiguration.isRecognizedHost(nil))
     }
 }
+
+final class HostPairingTests: XCTestCase {
+    func testExplicitHostLinkPreservesBothCodesOnEitherAssociatedDomain() throws {
+        for domain in AppConfiguration.recognizedHosts {
+            let url = try XCTUnwrap(URL(string: "https://\(domain)/OpenHost#abc123def456"))
+            let pairing = try XCTUnwrap(HostPairing(universalLink: url))
+            XCTAssertEqual(pairing.gameCode, "ABC123")
+            XCTAssertEqual(pairing.hostCode, "DEF456")
+            XCTAssertNil(AppConfiguration.gameCode(fromPlayerURL: url))
+            XCTAssertFalse(try XCTUnwrap(AppConfiguration.playerURL(gameCode: pairing.gameCode))
+                .absoluteString.contains(pairing.hostCode))
+        }
+    }
+
+    func testChooserAndLegacyQRStayDirectOnlyWhenScanned() throws {
+        for path in ["hostSecondary?join", "HostSecondary"] {
+            let url = try XCTUnwrap(URL(string: "https://jeffpardy.net/\(path)#abc123def456"))
+            XCTAssertNil(HostPairing(universalLink: url))
+            let pairing = try XCTUnwrap(HostPairing(scan: url))
+            XCTAssertEqual(pairing.gameCode, "ABC123")
+            XCTAssertEqual(pairing.hostCode, "DEF456")
+        }
+    }
+
+    func testHostHandoffRejectsOtherOriginsAndMalformedPairings() throws {
+        for value in [
+            "http://jeffpardy.net/OpenHost#ABC123DEF456",
+            "jeffpardy://host#ABC123DEF456",
+            "https://example.com/OpenHost#ABC123DEF456",
+            "https://user@jeffpardy.net/OpenHost#ABC123DEF456",
+            "https://jeffpardy.net:8443/OpenHost#ABC123DEF456",
+            "https://jeffpardy.net/OpenHost?code=ABC123DEF456",
+            "https://jeffpardy.net/OpenHost?join#ABC123DEF456",
+            "https://jeffpardy.net/OpenHost#ABC123",
+            "https://jeffpardy.net/OpenHost#ABC123DEF45!",
+            "https://jeffpardy.net/player#ABC123DEF456"
+        ] {
+            XCTAssertNil(HostPairing(universalLink: try XCTUnwrap(URL(string: value))))
+        }
+    }
+}

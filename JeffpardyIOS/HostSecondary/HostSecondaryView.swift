@@ -2,8 +2,12 @@ import SwiftUI
 import UIKit
 
 struct HostSecondaryView: View {
+    var pairing: HostPairing? = nil
     let onExit: () -> Void
-    @State private var gameCode = ""
+    @State private var scannedPairing: HostPairing?
+    private var activePairing: HostPairing? { pairing ?? scannedPairing }
+    private var gameCode: String { activePairing?.gameCode ?? "" }
+
     @State private var localErrorMessage: String?
     @StateObject private var nearbyAdvertiser = NearbyGameAdvertiser()
     @StateObject private var viewModel = HostSecondaryViewModel()
@@ -18,6 +22,11 @@ struct HostSecondaryView: View {
                 } else {
                     nativeDisplay
                 }
+            }
+            .task(id: activePairing) {
+                guard let activePairing else { return }
+                nearbyAdvertiser.start(gameCode: activePairing.gameCode)
+                await viewModel.connect(gameCode: activePairing.gameCode, hostCode: activePairing.hostCode)
             }
             .keepScreenAwake(!gameCode.isEmpty)
             .gameInProgress(!gameCode.isEmpty)
@@ -210,18 +219,13 @@ struct HostSecondaryView: View {
             .id(clue.clue)
 
         case let .clue(clue):
-            VStack(spacing: 16) {
-                ScrollView {
-                    Text(clue.clue)
-                        .font(.system(size: 34, weight: .bold))
-                        .multilineTextAlignment(.center)
-                        .minimumScaleFactor(0.5)
-                        .frame(maxWidth: 900)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
-                }
-                .scrollBounceBehavior(.basedOnSize)
-
+            HostReadingLayout {
+                Text(clue.clue)
+                    .font(.system(size: 34, weight: .bold))
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 900)
+                    .padding(.vertical, 8)
+            } answer: {
                 answerPanel(for: clue)
             }
             .id(clue.clue)
@@ -344,30 +348,50 @@ struct HostSecondaryView: View {
     }
 
     private func handleScannedPayload(_ payload: String) {
-        guard
-            let url = URL(string: payload),
-            ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
-            AppConfiguration.isRecognizedHost(url.host),
-            url.path.lowercased() == "/hostsecondary",
-            let fragment = url.fragment,
-            fragment.count == 12,
-            fragment.allSatisfy({ $0.isLetter || $0.isNumber })
-        else {
+        guard let url = URL(string: payload), let scanned = HostPairing(scan: url) else {
             localErrorMessage = "Scan a Jeffpardy Host Secondary QR code."
             return
         }
-
-        gameCode = String(fragment.prefix(6)).uppercased()
-        let hostCode = String(fragment.suffix(6)).uppercased()
-        nearbyAdvertiser.start(gameCode: gameCode)
-        Task {
-            await viewModel.connect(gameCode: gameCode, hostCode: hostCode)
-        }
+        scannedPairing = scanned
     }
 }
 
 #Preview {
     HostSecondaryView(onExit: {})
+}
+
+/// Reserve space for both texts even when either one needs to scroll.
+struct HostReadingLayout<Clue: View, Answer: View>: View {
+    @ViewBuilder let clue: Clue
+    @ViewBuilder let answer: Answer
+
+    var body: some View {
+        GeometryReader { geometry in
+            let size = geometry.size
+            if size.height < 240 && size.width > size.height {
+                HStack(spacing: 16) {
+                    scrolling(clue)
+                    scrolling(answer)
+                }
+            } else {
+                VStack(spacing: 16) {
+                    scrolling(clue)
+                    ViewThatFits(in: .vertical) {
+                        answer.fixedSize(horizontal: false, vertical: true)
+                        scrolling(answer)
+                    }
+                    .frame(maxHeight: size.height * 0.5)
+                }
+            }
+        }
+    }
+
+    private func scrolling(_ content: some View) -> some View {
+        ScrollView {
+            content.frame(maxWidth: .infinity)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+    }
 }
 
 private struct FinalReadingView: View {
@@ -382,35 +406,43 @@ private struct FinalReadingView: View {
             let inset = min(44, width * 0.055)
             let size = min(portrait ? 74 : 56, max(29, width * 0.076))
             let gap = min(portrait ? 64 : 32, max(22, width * 0.064))
-            ScrollView {
-                VStack(spacing: gap) {
-                    VStack(spacing: gap * 0.42) {
-                        heading("FINAL CLUE", size)
-                        Text(verbatim: clue)
-                            .font(.system(size: size * scale, weight: .bold))
-                            .foregroundStyle(.white)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .padding(.horizontal, inset)
-                    if !response.isEmpty {
-                        JeffpardyCard(padding: inset) {
-                            VStack(spacing: gap * 0.36) {
-                                heading("CORRECT RESPONSE", size)
-                                Text(verbatim: response)
-                                    .font(.system(size: size * 0.86 * scale, weight: .heavy))
-                                    .foregroundStyle(JeffpardyTheme.gold)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            .frame(maxWidth: .infinity)
-                        }
-                    }
-                }
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 980)
-                .padding(.vertical, gap * 0.5)
-                .frame(maxWidth: .infinity, minHeight: proxy.size.height)
+            let prompt = VStack(spacing: gap * 0.42) {
+                heading("FINAL CLUE", size)
+                Text(verbatim: clue)
+                    .font(.system(size: size * scale, weight: .bold))
+                    .foregroundStyle(.white)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .scrollBounceBehavior(.basedOnSize)
+            .padding(.horizontal, inset)
+
+            let answer = JeffpardyCard(padding: inset) {
+                VStack(spacing: gap * 0.36) {
+                    heading("CORRECT RESPONSE", size)
+                    Text(verbatim: response)
+                        .font(.system(size: size * 0.86 * scale, weight: .heavy))
+                        .foregroundStyle(JeffpardyTheme.gold)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity)
+            }
+
+            ViewThatFits(in: .vertical) {
+                VStack(spacing: gap) {
+                    prompt
+                    if !response.isEmpty { answer }
+                }
+                .padding(.vertical, gap * 0.5)
+                .fixedSize(horizontal: false, vertical: true)
+
+                HostReadingLayout {
+                    prompt
+                } answer: {
+                    if !response.isEmpty { answer }
+                }
+            }
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: 980)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .privacySensitive()
     }

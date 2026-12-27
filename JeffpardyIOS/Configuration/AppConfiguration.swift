@@ -90,3 +90,32 @@ enum AppConfiguration {
         return url.absoluteURL
     }
 }
+
+/// The chooser stays on the web. Only its explicit HTTPS handoff can open
+/// the app externally. A scan inside the app already expresses that intent.
+struct HostPairing: Equatable {
+    let gameCode: String
+    let hostCode: String
+
+    init?(universalLink url: URL) {
+        guard url.scheme?.lowercased() == "https", url.path == "/OpenHost",
+              url.port == nil, url.query == nil else { return nil }
+        self.init(validating: url)
+    }
+
+    init?(scan url: URL) {
+        guard ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+              url.path.lowercased() == "/hostsecondary" else { return nil }
+        self.init(validating: url)
+    }
+
+    private init?(validating url: URL) {
+        guard AppConfiguration.isRecognizedHost(url.host),
+              url.user == nil, url.password == nil,
+              let fragment = url.fragment, fragment.utf8.count == 12,
+              fragment.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) })
+        else { return nil }
+        gameCode = String(fragment.prefix(6)).uppercased()
+        hostCode = String(fragment.suffix(6)).uppercased()
+    }
+}

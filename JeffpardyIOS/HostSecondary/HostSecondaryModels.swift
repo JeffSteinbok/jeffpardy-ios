@@ -1,4 +1,5 @@
-import UIKit
+import Foundation
+import libxml2
 
 struct HostCategory: Codable, Equatable {
     let title: String
@@ -53,31 +54,43 @@ struct HostClue: Codable, Equatable {
     let clue: String
     let question: String
 
-    // The HTML importer can run the main run loop. Calling it in a SwiftUI
-    // body can leave the old screen visible until another event invalidates it.
-    @MainActor
     var plainText: HostClue {
         HostClue(clue: htmlToPlainText(clue), question: htmlToPlainText(question))
     }
 
-    @MainActor
+    // The attributed-string HTML importer can block the main thread and spin
+    // its run loop during reveal. Parse only text, without a web renderer.
     private func htmlToPlainText(_ html: String) -> String {
         guard html.contains("<") || html.contains("&") else { return html }
-        guard
-            let data = html.data(using: .utf8),
-            let attributed = try? NSAttributedString(
-                data: data,
-                options: [
-                    .documentType: NSAttributedString.DocumentType.html,
-                    .characterEncoding: String.Encoding.utf8.rawValue,
-                ],
-                documentAttributes: nil
-            )
-        else {
-            return html
-        }
+        let fragment = html.replacingOccurrences(
+            of: #"<(?![a-zA-Z/!])"#, with: "&lt;", options: .regularExpression
+        )
+        let body = "<body>\(fragment)</body>"
+        let options = HTML_PARSE_NONET.rawValue | HTML_PARSE_NOERROR.rawValue | HTML_PARSE_NOWARNING.rawValue
+        guard let length = Int32(exactly: body.utf8.count),
+              let document = htmlReadMemory(body, length, nil, "UTF-8", Int32(options))
+        else { return html }
+        defer { xmlFreeDoc(document) }
 
-        return attributed.string
+        var result = ""
+        func appendText(_ first: xmlNodePtr?) {
+            var node = first
+            while let current = node {
+                let item = current.pointee
+                node = item.next
+                if item.type == XML_TEXT_NODE, let text = item.content {
+                    result += String(cString: text)
+                } else if item.type == XML_ELEMENT_NODE {
+                    switch String(cString: item.name) {
+                    case "br": result += "\n"
+                    case "script", "style", "template": continue
+                    default: appendText(item.children)
+                    }
+                }
+            }
+        }
+        appendText(xmlDocGetRootElement(document))
+        return result
     }
 }
 
