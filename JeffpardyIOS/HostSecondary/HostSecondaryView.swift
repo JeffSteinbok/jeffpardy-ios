@@ -6,6 +6,8 @@ struct HostSecondaryView: View {
     var pairing: HostPairing? = nil
     let onExit: () -> Void
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var cameraAccess = AVCaptureDevice.authorizationStatus(for: .video)
     @State private var scannedPairing: HostPairing?
     private var activePairing: HostPairing? { pairing ?? scannedPairing }
@@ -99,64 +101,124 @@ struct HostSecondaryView: View {
         if cameraAccess == .notDetermined && QRScannerView.hasScannerHardware {
             ProgressView("Waiting for camera permission…")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .safeAreaInset(edge: .bottom) { JeffpardyAttribution() }
                 .jeffpardyBackground()
         } else if cameraAccess == .authorized && QRScannerView.isSupported {
-            ZStack {
-                QRScannerView { payload in
-                    handleScannedPayload(payload)
-                }
-                .ignoresSafeArea(edges: .bottom)
-
-                VStack {
-                    JeffpardyLogo()
-                        .frame(maxWidth: 300)
-                        .padding(.top, 20)
-
-                    Spacer()
-
-                    JeffpardyCard {
-                        HStack(spacing: 14) {
-                            Image(systemName: "qrcode.viewfinder")
-                                .font(.system(size: 32, weight: .bold))
-                                .foregroundStyle(JeffpardyTheme.gold)
-
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("SCAN HOST QR CODE")
-                                    .font(.headline.weight(.black))
-                                    .tracking(0.8)
-                                Text("Point the camera at the secondary-window code.")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.white.opacity(0.72))
-                            }
-                        }
+            scannerOverlay
+                .padding(.horizontal, 20)
+                .padding(.vertical, 16)
+                .safeAreaInset(edge: .bottom, spacing: 0) { JeffpardyAttribution() }
+                .background {
+                    QRScannerView { payload in
+                        handleScannedPayload(payload)
                     }
-                    .padding(24)
-                    .foregroundStyle(.white)
+                    .background(.black)
+                    .overlay {
+                        LinearGradient(
+                            stops: [
+                                .init(color: .black.opacity(0.8), location: 0),
+                                .init(color: .clear, location: 0.3),
+                                .init(color: .clear, location: 0.7),
+                                .init(color: .black.opacity(0.85), location: 1),
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                        .allowsHitTesting(false)
+                    }
+                    .ignoresSafeArea()
                 }
-            }
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbarBackground(.black.opacity(0.35), for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
         } else {
-            VStack(spacing: 28) {
-                JeffpardyLogo()
-                    .frame(maxWidth: 330)
+            VStack(spacing: 0) {
+                ViewThatFits(in: .vertical) {
+                    scannerUnavailable.fixedSize(horizontal: false, vertical: true)
+                    ScrollView { scannerUnavailable }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                JeffpardyAttribution()
+            }
+            .jeffpardyBackground()
+        }
+    }
 
-                JeffpardyCard {
-                    VStack(spacing: 14) {
-                        Image(systemName: "qrcode.viewfinder")
-                            .font(.system(size: 52, weight: .bold))
-                            .foregroundStyle(JeffpardyTheme.gold)
-                        Text("CAMERA SCANNING UNAVAILABLE")
-                            .font(.headline.weight(.black))
-                        Text(cameraAccess == .denied
-                            ? "Allow camera access for Jeffpardy in Settings to scan the private host QR code."
-                            : "Use a device with an available camera to scan the private host QR code.")
-                            .foregroundStyle(.white.opacity(0.7))
-                            .multilineTextAlignment(.center)
-                    }
+    private var scannerUnavailable: some View {
+        VStack(spacing: verticalSizeClass == .compact ? 12 : 28) {
+            JeffpardyLogo()
+                .frame(maxWidth: verticalSizeClass == .compact ? 170 : 330)
+
+            JeffpardyCard {
+                VStack(spacing: 14) {
+                    Image(systemName: "qrcode.viewfinder")
+                        .font(.system(size: verticalSizeClass == .compact ? 32 : 52, weight: .bold))
+                        .foregroundStyle(JeffpardyTheme.gold)
+                    Text("CAMERA SCANNING UNAVAILABLE")
+                        .font(.headline.weight(.black))
+                    Text(cameraAccess == .denied
+                        ? "Allow camera access for Jeffpardy in Settings to scan the private host QR code."
+                        : "Use a device with an available camera to scan the private host QR code.")
+                        .foregroundStyle(.white.opacity(0.7))
+                        .multilineTextAlignment(.center)
                 }
             }
-            .padding(24)
+        }
+        .padding(24)
+    }
+
+    @ViewBuilder
+    private var scannerOverlay: some View {
+        if verticalSizeClass == .compact {
+            HStack(alignment: .top, spacing: 0) {
+                JeffpardyLogo()
+                    .frame(maxWidth: 170)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Spacer(minLength: 150)
+                scannerInstructions
+                    .frame(maxWidth: 300)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        } else {
+            VStack(spacing: 0) {
+                JeffpardyLogo()
+                    .frame(maxWidth: 300)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                Spacer(minLength: 150)
+                scannerInstructions
+                    .frame(maxWidth: 440, maxHeight: .infinity, alignment: .bottom)
+            }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .jeffpardyBackground()
+        }
+    }
+
+    private var scannerInstructions: some View {
+        JeffpardyCard {
+            ViewThatFits(in: .vertical) {
+                instructionLabel.fixedSize(horizontal: false, vertical: true)
+                ScrollView { instructionLabel }
+            }
+        }
+        .foregroundStyle(.white)
+    }
+
+    private var instructionLabel: some View {
+        HStack(spacing: 14) {
+            if verticalSizeClass != .compact && !dynamicTypeSize.isAccessibilitySize {
+                Image(systemName: "qrcode.viewfinder")
+                    .font(.system(size: 32, weight: .bold))
+                    .foregroundStyle(JeffpardyTheme.gold)
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("SCAN HOST QR CODE")
+                    .font(.headline.weight(.black))
+                    .tracking(0.8)
+                Text("Point the camera at the secondary-window code.")
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.72))
+            }
         }
     }
 
