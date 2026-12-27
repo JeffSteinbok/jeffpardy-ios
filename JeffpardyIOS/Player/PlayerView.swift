@@ -2,6 +2,14 @@ import SwiftUI
 import UIKit
 import AudioToolbox
 
+struct PlayerLobbyActiveKey: PreferenceKey {
+    static let defaultValue = false
+
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        value = value || nextValue()
+    }
+}
+
 struct PlayerView: View {
     @Binding var pendingGameCode: String?
     let onExit: () -> Void
@@ -112,6 +120,7 @@ struct PlayerView: View {
         .onDisappear {
             nearbyBrowser.stop()
         }
+        .preference(key: PlayerLobbyActiveKey.self, value: hasSelectedGame)
         .fullScreenCover(isPresented: $isShowingScanner) {
             playerQRScanner
         }

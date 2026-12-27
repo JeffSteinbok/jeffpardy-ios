@@ -2,8 +2,12 @@ import SwiftUI
 import VisionKit
 
 struct QRScannerView: UIViewControllerRepresentable {
+    static var hasScannerHardware: Bool {
+        DataScannerViewController.isSupported
+    }
+
     static var isSupported: Bool {
-        DataScannerViewController.isSupported && DataScannerViewController.isAvailable
+        hasScannerHardware && DataScannerViewController.isAvailable
     }
 
     let onScan: (String) -> Void

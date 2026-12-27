@@ -36,6 +36,12 @@ enum AppConfiguration {
         return recognizedHosts.contains { $0.caseInsensitiveCompare(host) == .orderedSame }
     }
 
+    // Custom schemes can be claimed by other apps. Never accept a payload,
+    // including encoded variants or empty query and fragment delimiters.
+    static func shouldOpenHostScanner(_ url: URL, sessionActive: Bool) -> Bool {
+        !sessionActive && url.absoluteString == "jeffpardy://host"
+    }
+
     static func rosterURL(gameCode: String) -> URL {
         baseURL.appending(path: "api/RoomHistory/Lobby")
             .appending(component: gameCode.uppercased())
@@ -91,7 +97,7 @@ enum AppConfiguration {
     }
 }
 
-/// The chooser stays on the web. Only its explicit HTTPS handoff can open
+/// The chooser stays on the web. Only its explicit HTTPS handoff can pair
 /// the app externally. A scan inside the app already expresses that intent.
 struct HostPairing: Equatable {
     let gameCode: String

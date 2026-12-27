@@ -36,6 +36,10 @@ targets:
       properties:
         CFBundleDisplayName: Jeffpardy
         CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleURLTypes:
+          - CFBundleURLName: net.steinbok.Jeffpardy.host
+            CFBundleURLSchemes:
+              - jeffpardy
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen:
           UIColorName: LaunchBackground

@@ -10,6 +10,7 @@ struct RootView: View {
 
     @State private var destination = AppDestination.chooser
     @State private var pendingGameCode: String?
+    @State private var playerLobbyActive = false
     @State private var isGameInProgress = false
 
     var body: some View {
@@ -32,6 +33,7 @@ struct RootView: View {
             }
         }
         .transition(.opacity)
+        .onPreferenceChange(PlayerLobbyActiveKey.self) { playerLobbyActive = $0 }
         .onGameInProgressChange { isGameInProgress = $0 }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !isGameInProgress {
@@ -40,7 +42,14 @@ struct RootView: View {
         }
         .environment(\.font, .system(.body, design: .default))
         .onOpenURL { url in
-            if let pairing = HostPairing(universalLink: url) {
+            if url.scheme?.lowercased() == "jeffpardy" {
+                // Already scanning, connecting or displaying a host game.
+                if case .host = destination { return }
+                guard AppConfiguration.shouldOpenHostScanner(
+                    url, sessionActive: isGameInProgress || playerLobbyActive || pendingGameCode != nil
+                ) else { return }
+                destination = .host(nil)
+            } else if let pairing = HostPairing(universalLink: url) {
                 pendingGameCode = nil
                 destination = .host(pairing)
             } else if let gameCode = AppConfiguration.gameCode(fromPlayerURL: url) {

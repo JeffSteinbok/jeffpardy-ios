@@ -113,3 +113,34 @@ final class HostPairingTests: XCTestCase {
         }
     }
 }
+
+final class HostScannerLinkTests: XCTestCase {
+    func testScannerLinkOnlyOpensWhenIdleAndNeverPairs() throws {
+        let url = try XCTUnwrap(URL(string: "jeffpardy://host"))
+        XCTAssertTrue(AppConfiguration.shouldOpenHostScanner(url, sessionActive: false))
+        XCTAssertFalse(AppConfiguration.shouldOpenHostScanner(url, sessionActive: true))
+        XCTAssertNil(HostPairing(universalLink: url))
+        XCTAssertNil(HostPairing(scan: url))
+        XCTAssertNil(AppConfiguration.gameCode(fromPlayerURL: url))
+    }
+
+    func testRejectsEveryPayloadAndAlternateDestination() throws {
+        for value in [
+            "jeffpardy://host#", "jeffpardy://host#ABC123DEF456",
+            "jeffpardy://host?", "jeffpardy://host?code=ABC123DEF456",
+            "jeffpardy://@host", "jeffpardy://user:pass@host",
+            "jeffpardy://host:", "jeffpardy://host:443",
+            "jeffpardy://host/", "jeffpardy://host/ABC123DEF456",
+            "jeffpardy://host/.", "jeffpardy://%68ost", "jeffpardy://host%23ABC123DEF456",
+            "jeffpardy://host.example.com", "jeffpardy://player#ABC123",
+            "jeffpardy://jeffpardy.net/OpenHost#ABC123DEF456",
+            "jeffpardy://jeffpardy.net/player#ABC123", "jeffpardy:host", "https://host"
+        ] {
+            let url = try XCTUnwrap(URL(string: value))
+            XCTAssertFalse(AppConfiguration.shouldOpenHostScanner(url, sessionActive: false), value)
+            XCTAssertNil(HostPairing(universalLink: url), value)
+            XCTAssertNil(HostPairing(scan: url), value)
+            XCTAssertNil(AppConfiguration.gameCode(fromPlayerURL: url), value)
+        }
+    }
+}
