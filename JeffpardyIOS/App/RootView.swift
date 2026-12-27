@@ -36,7 +36,7 @@ struct RootView: View {
         .onPreferenceChange(PlayerLobbyActiveKey.self) { playerLobbyActive = $0 }
         .onGameInProgressChange { isGameInProgress = $0 }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !isGameInProgress {
+            if showsRootAttribution {
                 JeffpardyAttribution()
             }
         }
@@ -57,6 +57,12 @@ struct RootView: View {
                 destination = .player
             }
         }
+    }
+
+    private var showsRootAttribution: Bool {
+        // The host scanner reserves its footer inside its NavigationStack.
+        if case .host = destination { return false }
+        return !isGameInProgress
     }
 
     private var roleChooser: some View {
