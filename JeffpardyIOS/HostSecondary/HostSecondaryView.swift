@@ -215,7 +215,7 @@ struct HostSecondaryView: View {
                 Text("SCAN HOST QR CODE")
                     .font(.headline.weight(.black))
                     .tracking(0.8)
-                Text("Point the camera at the secondary-window code.")
+                Text("Aim at the host QR code.")
                     .font(.subheadline)
                     .foregroundStyle(.white.opacity(0.72))
             }
