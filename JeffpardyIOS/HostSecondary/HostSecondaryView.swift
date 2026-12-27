@@ -1,9 +1,12 @@
+import AVFoundation
 import SwiftUI
 import UIKit
 
 struct HostSecondaryView: View {
     var pairing: HostPairing? = nil
     let onExit: () -> Void
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var cameraAccess = AVCaptureDevice.authorizationStatus(for: .video)
     @State private var scannedPairing: HostPairing?
     private var activePairing: HostPairing? { pairing ?? scannedPairing }
     private var gameCode: String { activePairing?.gameCode ?? "" }
@@ -19,6 +22,14 @@ struct HostSecondaryView: View {
             Group {
                 if gameCode.isEmpty {
                     scannerView
+                        .task(id: scenePhase) {
+                            guard scenePhase == .active else { return }
+                            if QRScannerView.hasScannerHardware,
+                               AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined {
+                                _ = await AVCaptureDevice.requestAccess(for: .video)
+                            }
+                            cameraAccess = AVCaptureDevice.authorizationStatus(for: .video)
+                        }
                 } else {
                     nativeDisplay
                 }
@@ -85,7 +96,11 @@ struct HostSecondaryView: View {
 
     @ViewBuilder
     private var scannerView: some View {
-        if QRScannerView.isSupported {
+        if cameraAccess == .notDetermined && QRScannerView.hasScannerHardware {
+            ProgressView("Waiting for camera permission…")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .jeffpardyBackground()
+        } else if cameraAccess == .authorized && QRScannerView.isSupported {
             ZStack {
                 QRScannerView { payload in
                     handleScannedPayload(payload)
@@ -131,7 +146,9 @@ struct HostSecondaryView: View {
                             .foregroundStyle(JeffpardyTheme.gold)
                         Text("CAMERA SCANNING UNAVAILABLE")
                             .font(.headline.weight(.black))
-                        Text("Use a device with a camera to scan the private host QR code.")
+                        Text(cameraAccess == .denied
+                            ? "Allow camera access for Jeffpardy in Settings to scan the private host QR code."
+                            : "Use a device with an available camera to scan the private host QR code.")
                             .foregroundStyle(.white.opacity(0.7))
                             .multilineTextAlignment(.center)
                     }
