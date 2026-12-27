@@ -9,7 +9,7 @@ struct PlayerView: View {
     @StateObject private var nearbyBrowser = NearbyGameBrowser()
     @Environment(\.dynamicTypeSize) private var tabletType
     @Environment(\.scenePhase) private var scenePhase
-    @State private var hasSelectedGame = false
+    private var hasSelectedGame: Bool { viewModel.hasSelectedGame }
     @State private var isShowingScanner = false
 
     var body: some View {
@@ -80,7 +80,6 @@ struct PlayerView: View {
                         Button("Leave") {
                             Task {
                                 await viewModel.disconnect()
-                                hasSelectedGame = false
                             }
                         }
                     }
@@ -90,7 +89,6 @@ struct PlayerView: View {
                             if hasSelectedGame {
                                 Task {
                                     await viewModel.disconnect()
-                                    hasSelectedGame = false
                                 }
                             } else {
                                 onExit()
@@ -228,7 +226,6 @@ struct PlayerView: View {
                     Button("Change") {
                         Task {
                             await viewModel.disconnect()
-                            hasSelectedGame = false
                         }
                     }
                     .font(.subheadline.weight(.bold))
@@ -502,7 +499,6 @@ struct PlayerView: View {
 
     private func selectGame(_ gameCode: String) {
         let normalizedCode = gameCode.uppercased()
-        hasSelectedGame = true
         Task {
             await viewModel.connectToLobby(gameCode: normalizedCode)
         }
