@@ -263,3 +263,63 @@ final class HostRevealTests: XCTestCase {
         XCTAssertFalse(host.isFinalRound)
     }
 }
+
+@MainActor
+final class PlayerSessionTests: XCTestCase {
+    func testSameNameTeammatesUseOnlyTheVerifiedSlotOrLegacyID() {
+        let first = Player(team: "Blue", name: "Sky", connectionId: "1", playerId: UUID().uuidString)
+        let second = Player(team: "Blue", name: "Sky", connectionId: "2", playerId: UUID().uuidString)
+        let unknown = Player(team: "Blue", name: "Sky", connectionId: "3", playerId: nil)
+        let registration = PlayerRegistration()
+        let legacy = first.playerId!
+        XCTAssertNil(registration.verifiedID(legacyID: legacy))
+        registration.roster = ["Blue": Team(name: "Blue", players: [first, second])]
+        let original = registration.verifiedID(legacyID: legacy)
+        XCTAssertTrue(first.matches(participantID: original))
+        XCTAssertFalse(second.matches(participantID: original))
+        XCTAssertFalse(unknown.matches(participantID: nil))
+
+        registration.slot = second.playerId
+        let confirmed = registration.verifiedID(legacyID: legacy)
+        XCTAssertFalse(first.matches(participantID: confirmed))
+        XCTAssertTrue(second.matches(participantID: confirmed))
+
+        // An unrelated roster update cannot confirm a refused registration.
+        registration.roster = ["Blue": Team(name: "Blue", players: [first])]
+        XCTAssertNil(registration.verifiedID(legacyID: legacy))
+        XCTAssertNil(PlayerRegistration().verifiedID(legacyID: legacy))
+    }
+
+    func testRemovalInvalidatesConnectionAndIgnoresLateEvents() async {
+        let model = PlayerViewModel()
+        let old = HubConnectionBuilder().withUrl(url: "https://example.invalid/hub").build()
+        model.gameCode = "OLD123"
+        await model.attach(old)
+        await old.processIncomingData(.string("{}\u{1e}"))
+        func receive(_ target: String) async {
+            await old.processIncomingData(.string("{\"type\":1,\"target\":\"\(target)\",\"arguments\":[]}\u{1e}"))
+        }
+        await receive("activateBuzzer")
+        XCTAssertEqual(model.buzzerState, .ready)
+        await receive("playerRemoved")
+        XCTAssertEqual(model.buzzerState, .inactive)
+        XCTAssertEqual(model.connectionState, .disconnected)
+        XCTAssertFalse(model.isJoined)
+        XCTAssertFalse(model.hasSelectedGame)
+        XCTAssertTrue(model.gameCode.isEmpty)
+        XCTAssertTrue(model.errorMessage?.contains("removed") == true)
+        await model.resumeConnection()
+        XCTAssertEqual(model.connectionState, .disconnected)
+
+        model.errorMessage = nil
+        model.gameCode = "NEW123"
+        await model.attach(HubConnectionBuilder().withUrl(url: "https://example.invalid/hub").build())
+        await receive("activateBuzzer")
+        await receive("showFinalJeffpardyClue")
+        await receive("playerRemoved")
+        XCTAssertEqual(model.gameCode, "NEW123")
+        XCTAssertNil(model.errorMessage)
+        XCTAssertEqual(model.buzzerState, .inactive)
+        XCTAssertEqual(model.finalPhase, .inactive)
+    }
+}

@@ -5,6 +5,7 @@ import SignalRClient
 @MainActor
 final class PlayerViewModel: ObservableObject {
     @Published var gameCode = ""
+    @Published private(set) var hasSelectedGame = false
     var team: String {
         get { draft.team }
         set { draft.team = newValue }
@@ -12,7 +13,8 @@ final class PlayerViewModel: ObservableObject {
     @Published var draft = JoinDraft()
     private var lobbySession = UUID()
     private var rosterRequest = UUID()
-    private var userListVersion = 0
+    private var registration: PlayerRegistration?
+    private var participantID: String?
 
     var name: String { draft.selectedPlayer?.name ?? draft.guestName }
     private var selectedPlayer: SavedPlayer? { draft.selectedPlayer }
@@ -115,8 +117,11 @@ final class PlayerViewModel: ObservableObject {
         }
 
         let lobby = UUID()
+        hasSelectedGame = true
         lobbySession = lobby
-        await resetConnection()
+        let previousConnection = connection
+        clearSession()
+        await previousConnection?.stop()
         guard lobbySession == lobby else { return }
         self.gameCode = normalizedCode
         draft = JoinDraft(previous: identityStore.lastJoin)
@@ -124,8 +129,8 @@ final class PlayerViewModel: ObservableObject {
         errorMessage = nil
 
         let newConnection = makeConnection()
-        connection = newConnection
-        await registerHandlers(on: newConnection)
+        await attach(newConnection)
+        guard connection === newConnection else { return }
 
         do {
             try await newConnection.start()
@@ -151,18 +156,11 @@ final class PlayerViewModel: ObservableObject {
         guard let connection else { return }
         errorMessage = nil
         isJoining = true
-        defer { isJoining = false }
+        defer { if self.connection === connection { isJoining = false } }
 
-        let version = userListVersion
         do {
             try await registerPlayer(on: connection)
             guard self.connection === connection else { return }
-            // Unknown codes can complete a guest RPC without registering anyone.
-            // The server broadcasts updateUsers before completing a successful join.
-            guard version != userListVersion else {
-                errorMessage = "Could not confirm your join. Check the game code and try again."
-                return
-            }
             team = team.trimmingCharacters(in: .whitespacesAndNewlines)
             if case .guest(let guestName) = identity { draft.guestName = guestName }
             identityStore.saveJoin(roomID: draft.roomID, team: team, identity: identity)
@@ -176,13 +174,16 @@ final class PlayerViewModel: ObservableObject {
     }
 
     func resumeConnection() async {
-        guard !gameCode.isEmpty else {
+        guard hasSelectedGame, !gameCode.isEmpty else {
             return
         }
 
         let wasJoined = isJoined
         let previousConnection = connection
         connection = nil
+        participantID = nil
+        registration = nil
+        isJoining = false
         connectionState = .reconnecting
         pauseCategoryPolling()
         let session = categoryPollSession
@@ -190,11 +191,12 @@ final class PlayerViewModel: ObservableObject {
         guard categoryPollSession == session else { return }
         errorMessage = nil
         let newConnection = makeConnection()
-        connection = newConnection
-        await registerHandlers(on: newConnection)
+        await attach(newConnection)
+        guard connection === newConnection else { return }
 
         do {
             try await newConnection.start()
+            guard connection === newConnection else { return }
             if wasJoined {
                 try await registerPlayer(on: newConnection)
             } else {
@@ -205,6 +207,11 @@ final class PlayerViewModel: ObservableObject {
             requestCategoryPoll()
         } catch {
             guard connection === newConnection else { return }
+            guard categoryPollSession == session else { return }
+            if wasJoined, error is RegistrationError {
+                leaveGame()
+                Task { await newConnection.stop() }
+            }
             connectionState = .disconnected
             errorMessage = wasJoined
                 ? "Unable to reconnect to the game: \(error.localizedDescription)"
@@ -213,7 +220,7 @@ final class PlayerViewModel: ObservableObject {
     }
 
     func buzz() async {
-        guard isJoined else {
+        guard isJoined, connectionState == .connected, let connection else {
             return
         }
 
@@ -228,7 +235,7 @@ final class PlayerViewModel: ObservableObject {
         buzzerState = .submitted(reactionTime: reactionTime)
 
         do {
-            try await connection?.send(
+            try await connection.send(
                 method: "buzzIn",
                 arguments: gameCode,
                 reactionTime,
@@ -236,20 +243,27 @@ final class PlayerViewModel: ObservableObject {
                 playerID
             )
         } catch {
+            guard self.connection === connection else { return }
             buzzerState = .ready
             errorMessage = "The buzz could not be sent: \(error.localizedDescription)"
         }
     }
 
     func disconnect() async {
-        lobbySession = UUID()
-        await resetConnection()
+        let previousConnection = connection
+        leaveGame()
+        await previousConnection?.stop()
     }
 
-    private func resetConnection() async {
+    private func leaveGame() {
+        hasSelectedGame = false
+        lobbySession = UUID()
+        clearSession()
+    }
+
+    private func clearSession() {
         earlyBuzzUnlockTask?.cancel()
         earlyBuzzUnlockTask = nil
-        let previousConnection = connection
         connection = nil
         pauseCategoryPolling()
         categoryPoll = nil
@@ -269,66 +283,90 @@ final class PlayerViewModel: ObservableObject {
         finalResponse = ""
         isFinalResponseSubmitted = false
         finalClueShownAt = nil
-        await previousConnection?.stop()
+        registration = nil
+        participantID = nil
+        isJoining = false
     }
 
-    private func registerHandlers(on connection: HubConnection) async {
+    func attach(_ connection: HubConnection) async {
+        self.connection = connection
+        await connection.on("playerRegistered") { [weak self, weak connection] (slot: String) in
+            await MainActor.run {
+                guard let self, let connection, self.connection === connection else { return }
+                self.registration?.slot = slot
+            }
+        }
+
+        await connection.on("playerRemoved") { [weak self, weak connection] in
+            await MainActor.run {
+                guard let self, let connection, self.connection === connection else { return }
+                self.gameCode = ""
+                self.errorMessage = "The host removed you from this game. Enter another game code to play."
+                // Invalidate immediately, but never await stop from inside SignalR's receive loop.
+                self.leaveGame()
+                Task { await connection.stop() }
+            }
+        }
+
         await connection.on("updateUsers") { [weak self, weak connection] (teams: [String: Team]) in
             await MainActor.run {
                 guard let self, let connection, self.connection === connection else { return }
-                self.userListVersion += 1
+                self.registration?.roster = teams
                 self.teams = teams
             }
         }
 
-        await connection.on("broadcastScores") { [weak self] (scores: [String: Int]) in
+        await connection.on("broadcastScores") { [weak self, weak connection] (scores: [String: Int]) in
             await MainActor.run {
-                self?.scores = scores
+                guard let self, let connection, self.connection === connection else { return }
+                self.scores = scores
             }
         }
 
-        await connection.on("endGame") { [weak self] (scores: [String: Int]) in
+        await connection.on("endGame") { [weak self, weak connection] (scores: [String: Int]) in
             await MainActor.run {
-                self?.scores = scores
-                self?.isGameOver = true
-                self?.finalPhase = .inactive
+                guard let self, let connection, self.connection === connection else { return }
+                self.scores = scores
+                self.isGameOver = true
+                self.finalPhase = .inactive
             }
         }
 
-        await connection.on("activateBuzzer") { [weak self] in
+        await connection.on("activateBuzzer") { [weak self, weak connection] in
             await MainActor.run {
-                self?.buzzerActivatedAt = .now
-                self?.buzzerState = .ready
+                guard let self, let connection, self.connection === connection else { return }
+                self.buzzerActivatedAt = .now
+                self.buzzerState = .ready
             }
         }
 
-        await connection.on("resetBuzzer") { [weak self] in
+        await connection.on("resetBuzzer") { [weak self, weak connection] in
             await MainActor.run {
-                self?.buzzerActivatedAt = nil
-                self?.buzzerState = .inactive
+                guard let self, let connection, self.connection === connection else { return }
+                self.buzzerActivatedAt = nil
+                self.buzzerState = .inactive
             }
         }
 
         await connection.on("assignWinner") {
-            [weak self] (player: Player, reactionTime: Int, _: [BuzzerAttempt]) in
+            [weak self, weak connection] (player: Player, reactionTime: Int, _: [BuzzerAttempt]) in
             await MainActor.run {
-                guard let self else {
-                    return
-                }
+                guard let self, let connection, self.connection === connection else { return }
                 self.buzzerState = .winner(
                     name: player.name,
                     team: player.team,
                     reactionTime: reactionTime
                 )
-                if player.name == self.name && player.team == self.team {
+                if self.isJoined, player.matches(participantID: self.participantID) {
                     self.winnerFeedbackToken += 1
                 }
             }
         }
 
-        await connection.on("startFinalJeffpardy") { [weak self] (scores: [String: Int]) in
+        await connection.on("startFinalJeffpardy") { [weak self, weak connection] (scores: [String: Int]) in
             await MainActor.run {
-                guard let self, !self.team.isEmpty else {
+                guard let self, let connection, self.connection === connection else { return }
+                guard !self.team.isEmpty else {
                     return
                 }
 
@@ -346,22 +384,25 @@ final class PlayerViewModel: ObservableObject {
 
                 if self.finalMaxWager == 0 && self.finalWager == nil {
                     Task {
+                        guard self.connection === connection else { return }
                         await self.submitFinalWager()
                     }
                 }
             }
         }
 
-        await connection.on("showFinalJeffpardyClue") { [weak self] in
+        await connection.on("showFinalJeffpardyClue") { [weak self, weak connection] in
             await MainActor.run {
-                self?.finalClueShownAt = .now
-                self?.finalPhase = .response
+                guard let self, let connection, self.connection === connection else { return }
+                self.finalClueShownAt = .now
+                self.finalPhase = .response
             }
         }
 
-        await connection.on("endFinalJeffpardy") { [weak self] in
+        await connection.on("endFinalJeffpardy") { [weak self, weak connection] in
             await MainActor.run {
-                self?.finalPhase = .ended
+                guard let self, let connection, self.connection === connection else { return }
+                self.finalPhase = .ended
             }
         }
 
@@ -375,6 +416,8 @@ final class PlayerViewModel: ObservableObject {
         await connection.onReconnecting { [weak self, weak connection] _ in
             await MainActor.run {
                 guard let self, let connection, self.connection === connection else { return }
+                self.participantID = nil
+                self.registration = nil
                 self.connectionState = .reconnecting
                 self.pauseCategoryPolling()
             }
@@ -383,17 +426,22 @@ final class PlayerViewModel: ObservableObject {
         await connection.onReconnected { [weak self, weak connection] in
             Task { @MainActor in
                 guard let self, let connection, self.connection === connection else { return }
+                let session = self.categoryPollSession
                 do {
                     if self.isJoined {
                         try await self.registerPlayer(on: connection)
                     } else {
                         try await self.registerPlayerLobby(on: connection)
                     }
-                    guard self.connection === connection else { return }
+                    guard self.connection === connection, self.categoryPollSession == session else { return }
                     self.connectionState = .connected
                     self.requestCategoryPoll()
                 } catch {
-                    guard self.connection === connection else { return }
+                    guard self.connection === connection, self.categoryPollSession == session else { return }
+                    if self.isJoined, error is RegistrationError {
+                        self.leaveGame()
+                        Task { await connection.stop() }
+                    }
                     self.connectionState = .disconnected
                     self.errorMessage = "Reconnected, but could not rejoin the game."
                 }
@@ -592,15 +640,18 @@ final class PlayerViewModel: ObservableObject {
             return
         }
 
+        guard let connection else { return }
         do {
-            try await connection?.send(
+            try await connection.send(
                 method: "submitWager",
                 arguments: gameCode,
                 wager,
                 playerID
             )
+            guard self.connection === connection else { return }
             finalWager = wager
         } catch {
+            guard self.connection === connection else { return }
             errorMessage = "The wager could not be submitted: \(error.localizedDescription)"
         }
     }
@@ -624,16 +675,19 @@ final class PlayerViewModel: ObservableObject {
         let responseTime = max(0, Int(duration.components.seconds * 1_000)
             + Int(duration.components.attoseconds / 1_000_000_000_000_000))
 
+        guard let connection else { return }
         do {
-            try await connection?.send(
+            try await connection.send(
                 method: "submitAnswer",
                 arguments: gameCode,
                 trimmedResponse,
                 responseTime,
                 playerID
             )
+            guard self.connection === connection else { return }
             isFinalResponseSubmitted = true
         } catch {
+            guard self.connection === connection else { return }
             errorMessage = "The response could not be submitted: \(error.localizedDescription)"
         }
     }
@@ -658,6 +712,9 @@ final class PlayerViewModel: ObservableObject {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let playerID = self.playerID
         let rosterID = selectedPlayer?.id.uuidString
+        let attempt = PlayerRegistration()
+        registration = attempt
+        defer { if registration === attempt { registration = nil } }
         let _: Void = try await Self.withHubTimeout {
             if let rosterID {
                 try await connection.invoke(method: "connectRosterPlayer", arguments: code, team, rosterID, playerID)
@@ -665,6 +722,17 @@ final class PlayerViewModel: ObservableObject {
                 try await connection.invoke(method: "connectPlayer", arguments: code, team, name, playerID)
             }
         }
+        // A refused registration may complete successfully. Verify this specific
+        // participant after every join, foreground resume and automatic reconnect.
+        guard self.connection === connection,
+              registration === attempt, let id = attempt.verifiedID(legacyID: playerID) else {
+            throw RegistrationError()
+        }
+        participantID = id
+    }
+
+    private struct RegistrationError: LocalizedError {
+        var errorDescription: String? { "Could not confirm your join. Check the game code and try again." }
     }
 
     private func applyEarlyBuzzLockout() {
