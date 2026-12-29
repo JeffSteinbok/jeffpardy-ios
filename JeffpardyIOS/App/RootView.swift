@@ -37,7 +37,19 @@ struct RootView: View {
         .onGameInProgressChange { isGameInProgress = $0 }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if showsRootAttribution {
-                JeffpardyAttribution()
+                VStack(spacing: 0) {
+                    if case .chooser = destination {
+                        Link(destination: AppConfiguration.baseURL.appending(path: "ios/privacy")) {
+                            Text("Privacy Policy")
+                                .font(.footnote.weight(.semibold))
+                                .underline()
+                                .foregroundStyle(JeffpardyTheme.gold)
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                    }
+                    JeffpardyAttribution()
+                }
             }
         }
         .environment(\.font, .system(.body, design: .default))
