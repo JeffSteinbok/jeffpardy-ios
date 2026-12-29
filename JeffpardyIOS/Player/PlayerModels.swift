@@ -5,20 +5,41 @@ struct SavedPlayer: Decodable, Identifiable, Equatable {
     let name: String
 }
 
-struct Player: Codable, Equatable {
+struct Player: Decodable, Equatable {
     let team: String
     let name: String
     let connectionId: String
+    let playerId: String?
+
+    func matches(participantID: String?) -> Bool {
+        guard let participantID else { return false }
+        return playerId == participantID
+    }
 }
 
-struct Team: Codable, Equatable {
+struct Team: Decodable, Equatable {
     let name: String
     let players: [Player]
 }
 
-struct BuzzerAttempt: Codable {
+struct BuzzerAttempt: Decodable {
     let player: Player
     let time: Int
+}
+
+// New servers privately confirm the public slot. Legacy servers put the
+// original registration ID in the roster. Never infer identity from a name.
+final class PlayerRegistration {
+    var slot: String?
+    var roster: [String: Team] = [:]
+
+    func verifiedID(legacyID: String) -> String? {
+        let expected = slot ?? legacyID
+        guard UUID(uuidString: expected) != nil else { return nil }
+        return roster.values.contains { team in
+            team.players.contains { $0.matches(participantID: expected) }
+        } ? expected : nil
+    }
 }
 
 enum PlayerConnectionState: Equatable {

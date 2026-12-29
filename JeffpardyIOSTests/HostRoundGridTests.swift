@@ -59,3 +59,54 @@ final class HostRoundGridTests: XCTestCase {
         )
     }
 }
+
+@MainActor
+final class HostReadingLayoutTests: XCTestCase {
+    func testLongClueAndResponseCanScrollIndependently() throws {
+        for size in [CGSize(width: 327, height: 400), CGSize(width: 680, height: 130)] {
+            let reading = HostReadingLayout {
+                Text(String(repeating: "Long clue ", count: 150))
+            } answer: {
+                Text(String(repeating: "Long answer ", count: 150))
+            }
+            .dynamicTypeSize(.accessibility3)
+
+            let controller = UIHostingController(rootView: reading)
+            let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+            let window = UIWindow(windowScene: scene)
+            window.rootViewController = UIViewController()
+            window.isHidden = false
+            defer { window.isHidden = true }
+            let parent = try XCTUnwrap(window.rootViewController)
+            parent.addChild(controller)
+            let view = try XCTUnwrap(controller.view)
+            parent.view.addSubview(view)
+            controller.didMove(toParent: parent)
+            view.frame = CGRect(origin: .zero, size: size)
+            view.layoutIfNeeded()
+            let panels = scrollViews(in: view)
+            XCTAssertEqual(panels.count, 2)
+            let clue = try XCTUnwrap(panels.first)
+            let answer = try XCTUnwrap(panels.last)
+            for panel in panels {
+                XCTAssertGreaterThan(panel.bounds.height, 0)
+                XCTAssertGreaterThan(panel.contentSize.height, panel.bounds.height)
+                XCTAssertTrue(view.bounds.contains(panel.convert(panel.bounds, to: view)))
+            }
+            let initialAnswer = answer.convert(answer.bounds, to: view)
+            let initialOffset = answer.contentOffset
+            clue.setContentOffset(CGPoint(x: 0, y: 100), animated: false)
+            XCTAssertEqual(clue.contentOffset.y, 100)
+            XCTAssertEqual(answer.convert(answer.bounds, to: view), initialAnswer)
+            XCTAssertEqual(answer.contentOffset, initialOffset)
+            answer.setContentOffset(CGPoint(x: 0, y: 120), animated: false)
+            XCTAssertEqual(answer.contentOffset.y, 120)
+            XCTAssertEqual(clue.contentOffset.y, 100)
+        }
+    }
+
+    private func scrollViews(in view: UIView) -> [UIScrollView] {
+        if let scroll = view as? UIScrollView { return [scroll] }
+        return view.subviews.flatMap { scrollViews(in: $0) }
+    }
+}

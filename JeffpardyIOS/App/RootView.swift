@@ -5,11 +5,12 @@ struct RootView: View {
         case chooser
         case player
         case hostSetup
-        case hostScanner
+        case host(HostPairing?)
     }
 
     @State private var destination = AppDestination.chooser
     @State private var pendingGameCode: String?
+    @State private var playerLobbyActive = false
     @State private var isGameInProgress = false
 
     var body: some View {
@@ -24,18 +25,20 @@ struct RootView: View {
                 )
             case .hostSetup:
                 hostSetup
-            case .hostScanner:
+            case let .host(pairing):
                 HostSecondaryView(
+                    pairing: pairing,
                     onExit: { destination = .hostSetup }
                 )
             }
         }
         .transition(.opacity)
+        .onPreferenceChange(PlayerLobbyActiveKey.self) { playerLobbyActive = $0 }
         .onGameInProgressChange { isGameInProgress = $0 }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !isGameInProgress {
+            if showsRootAttribution {
                 VStack(spacing: 0) {
-                    if destination == .chooser {
+                    if case .chooser = destination {
                         Link(destination: AppConfiguration.baseURL.appending(path: "ios/privacy")) {
                             Text("Privacy Policy")
                                 .font(.footnote.weight(.semibold))
@@ -51,13 +54,27 @@ struct RootView: View {
         }
         .environment(\.font, .system(.body, design: .default))
         .onOpenURL { url in
-            guard let gameCode = AppConfiguration.gameCode(fromPlayerURL: url) else {
-                return
+            if url.scheme?.lowercased() == "jeffpardy" {
+                // Already scanning, connecting or displaying a host game.
+                if case .host = destination { return }
+                guard AppConfiguration.shouldOpenHostScanner(
+                    url, sessionActive: isGameInProgress || playerLobbyActive || pendingGameCode != nil
+                ) else { return }
+                destination = .host(nil)
+            } else if let pairing = HostPairing(universalLink: url) {
+                pendingGameCode = nil
+                destination = .host(pairing)
+            } else if let gameCode = AppConfiguration.gameCode(fromPlayerURL: url) {
+                pendingGameCode = gameCode
+                destination = .player
             }
-
-            pendingGameCode = gameCode
-            destination = .player
         }
+    }
+
+    private var showsRootAttribution: Bool {
+        // The host scanner reserves its footer inside its NavigationStack.
+        if case .host = destination { return false }
+        return !isGameInProgress
     }
 
     private var roleChooser: some View {
@@ -158,7 +175,7 @@ struct RootView: View {
 
                     Button {
                         withAnimation(.easeOut(duration: 0.2)) {
-                            destination = .hostScanner
+                            destination = .host(nil)
                         }
                     } label: {
                         Label("Scan Host Code", systemImage: "qrcode.viewfinder")

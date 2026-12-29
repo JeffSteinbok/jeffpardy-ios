@@ -2,6 +2,14 @@ import SwiftUI
 import UIKit
 import AudioToolbox
 
+struct PlayerLobbyActiveKey: PreferenceKey {
+    static let defaultValue = false
+
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        value = value || nextValue()
+    }
+}
+
 struct PlayerView: View {
     @Binding var pendingGameCode: String?
     let onExit: () -> Void
@@ -9,7 +17,7 @@ struct PlayerView: View {
     @StateObject private var nearbyBrowser = NearbyGameBrowser()
     @Environment(\.dynamicTypeSize) private var tabletType
     @Environment(\.scenePhase) private var scenePhase
-    @State private var hasSelectedGame = false
+    private var hasSelectedGame: Bool { viewModel.hasSelectedGame }
     @State private var isShowingScanner = false
 
     var body: some View {
@@ -80,7 +88,6 @@ struct PlayerView: View {
                         Button("Leave") {
                             Task {
                                 await viewModel.disconnect()
-                                hasSelectedGame = false
                             }
                         }
                     }
@@ -90,7 +97,6 @@ struct PlayerView: View {
                             if hasSelectedGame {
                                 Task {
                                     await viewModel.disconnect()
-                                    hasSelectedGame = false
                                 }
                             } else {
                                 onExit()
@@ -114,6 +120,7 @@ struct PlayerView: View {
         .onDisappear {
             nearbyBrowser.stop()
         }
+        .preference(key: PlayerLobbyActiveKey.self, value: hasSelectedGame)
         .fullScreenCover(isPresented: $isShowingScanner) {
             playerQRScanner
         }
@@ -228,7 +235,6 @@ struct PlayerView: View {
                     Button("Change") {
                         Task {
                             await viewModel.disconnect()
-                            hasSelectedGame = false
                         }
                     }
                     .font(.subheadline.weight(.bold))
@@ -502,7 +508,6 @@ struct PlayerView: View {
 
     private func selectGame(_ gameCode: String) {
         let normalizedCode = gameCode.uppercased()
-        hasSelectedGame = true
         Task {
             await viewModel.connectToLobby(gameCode: normalizedCode)
         }
