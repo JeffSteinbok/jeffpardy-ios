@@ -23,16 +23,16 @@ def replace(file, old, new):
     assert s.count(old) == 1, old
     path.write_text(s.replace(old, new))
 
-replace("App/RootView", "destination = AppDestination.chooser", """destination: AppDestination = ProcessInfo.processInfo.arguments.contains("host") ? .hostScanner : .player""")
+replace("App/RootView", "destination = AppDestination.chooser", """destination: AppDestination = ProcessInfo.processInfo.arguments.contains("host") ? .host(nil) : .player""")
 replace("Player/PlayerView", "nearbyBrowser.start()", "// Offline fixture")
 replace("Player/PlayerView", "await viewModel.resumeConnection()", "return")
-replace("Player/PlayerView", "var hasSelectedGame = false", """var hasSelectedGame = ProcessInfo.processInfo.arguments.contains { ["join", "saved"].contains($0) }""")
 replace("Player/PlayerView", "await viewModel.loadSavedPlayers()\n            }", "return\n            }")
 replace("Player/PlayerViewModel", "self.identityStore = identityStore", """
         self.identityStore = identityStore
         let args = ProcessInfo.processInfo.arguments
         team = "Orbit"
         gameCode = "DEMO42"
+        hasSelectedGame = true
         connectionState = .connected
         draft.guestName = "Comet"
         if args.contains("join") {
@@ -50,7 +50,7 @@ replace("Player/PlayerViewModel", "self.identityStore = identityStore", """
         buzzerState = .ready
         scores = ["Orbit": 1200, "Nova": 800, "Lunar": 600]
         for (team, alias) in [("Orbit", "Comet"), ("Nova", "Vega"), ("Lunar", "Eclipse")] {
-            teams[team] = Team(name: team, players: [Player(team: team, name: alias, connectionId: "")])
+            teams[team] = Team(name: team, players: [Player(team: team, name: alias, connectionId: "", playerId: nil)])
         }
         if args.contains("final") {
             finalPhase = .response
@@ -77,7 +77,8 @@ replace("Player/PlayerViewModel", "self.identityStore = identityStore", """
             )
             categoryPollDeadline = .now.advanced(by: .seconds(20))
         }""")
-replace("HostSecondary/HostSecondaryView", "var gameCode = \"\"", "var gameCode = \"DEMO42\"")
+# Keep activePairing nil so the host never advertises or connects.
+replace("HostSecondary/HostSecondaryView", "activePairing?.gameCode ?? \"\"", "\"DEMO42\"")
 replace("HostSecondary/HostSecondaryViewModel", "self.hubURL = hubURL", """
         self.hubURL = hubURL
         connectionState = .connected
@@ -91,7 +92,7 @@ replace("HostSecondary/HostSecondaryViewModel", "self.hubURL = hubURL", """
             }))
         } else {
             displayState = .clue(HostClue(clue: "On a map of our solar system, this ringed planet sits between Jupiter and Uranus.", question: "Saturn"))
-            topBuzzers = [BuzzerAttempt(player: Player(team: "Orbit", name: "Comet", connectionId: ""), time: 312)]
+            topBuzzers = [BuzzerAttempt(player: Player(team: "Orbit", name: "Comet", connectionId: "", playerId: nil), time: 312)]
         }""")
 '
 xcodebuild -quiet build -project JeffpardyIOS.xcodeproj -scheme JeffpardyIOS \
